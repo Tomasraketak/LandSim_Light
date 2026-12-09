@@ -879,6 +879,102 @@ It costs about 4-5 points, and it costs them in the vertical channel: 3.4 % of t
 booster's impulse never points up, and the main motor has to lean to cancel what does
 go sideways. Both `--booster-cant` and `--booster-azimuth` are settable.
 
+### The swinging motor ("tail wags dog")
+
+The gimbal pivot is not at the centre of mass of what it swings: the 240 mm motor sits
+~100 mm above the pivot and ~140 mm below it, so the swinging assembly's CG is ~2 cm on
+the nozzle side. To swing it, the servo pushes on the airframe, and the airframe gets
+the reaction. Per axis, small angles:
+
+    I theta'' = -T L' delta  -  K delta''        K  = J_p + S L    (S = m l, + nozzle side)
+                                                 L' = L + S / M
+
+so delta -> theta has a pair of zeros on the imaginary axis at `w_twd = sqrt(T L' / K)`.
+Below it the thrust wins; above it the reaction wins and the nozzle turns the vehicle
+the WRONG way. If the rate loop still has gain there - and its D term rises with
+frequency, and the dynamic inversion `s = (b x tau)/(T L)` raises it further at low
+thrust, exactly where `w_twd` is lowest (12 N with the clamp shut: 29 rad/s) - the
+feedback changes sign and the nozzle chatters. A slow servo hides this; a fast one
+finds it.
+
+**Plant.** `fly()` takes the nozzle's real acceleration from the servo model (rate and
+acceleration limited, through the 2:1 linkage) and adds `tau = -K (b x s'')`, with
+`s'' = cos(n) n'' - sin(n) n'^2` per gimbal axis, plus the moved CG in the thrust arm.
+S and J_p are interpolated between loaded and empty on propellant burned. The report
+prints the peak hinge torque (`J_p n'' + S a_axial sin n`) and the reaction on the
+airframe.
+
+**Controller.** Two mitigations, both mirrored bit for bit in the flight code
+(`guidance.cpp`, fw 3.38):
+
+* a 2nd-order **pre-filter** on the nozzle command (zeta 0.7), bandwidth
+  `min(twd_wf_ratio * w_twd(T_est, K(burned)), twd_wf_max)`, recomputed every tick. It
+  has no energy where the reaction wins, so the loop cannot close there with the wrong
+  sign, and it limits the nozzle's acceleration, which shrinks the kick itself. ON by
+  default (2.0 x, cap 150 rad/s);
+* **momentum-consistent feedback** (`--twd-comp`): the loop is fed `w + (K/I)(b x s')`
+  and `e - (K/I)(b x s)`, the angular momentum the thrust alone changes, so it sees a
+  clean `T L/(I s^2)`. `s` must be the nozzle's REAL position, so it runs a servo model
+  (`twd_servo_wn`) delayed by `twd_lag`; fed the command itself it forms a loop of its own
+  and the linear analysis has it unstable at every thrust. Even with the servo model it
+  adds no robustness to the filter, and with K over-estimated 2x it costs phase margin
+  (26 -> 10 deg), so it is OFF.
+
+Exact inversion (choosing `s` so that thrust + reaction torque = the wanted torque) is not
+an option: it puts closed-loop poles at `+-j w_twd`, undamped.
+
+**Linear analysis** - `twd_analysis.py`: the attitude loop exactly as the firmware runs it
+(P angle -> P rate -> integrator, inversion, gain schedule), 2nd-order servo, delay,
+pre-filter and reaction. Phase / gain margins per thrust, loaded and empty, and closed-loop
+poles (Pade) for stability:
+
+    python twd_analysis.py                                  # nothing / feedback / filter / both
+    python twd_analysis.py --servo-wn 200 --lag 0.004       # fast servo, small delay
+    python twd_analysis.py plot --thrust 12                 # Bode plot into figures/
+    python twd_analysis.py measure --help                   # ground measurements -> numbers
+
+Over a grid of 288 cases (servo 60 / 120 / 250 rad/s, delay 4 / 12.5 ms, K x1 / x2.5, two
+gain sets, six thrusts, loaded / empty) the loop is unstable in 42 with nothing, 19 with the
+feedback alone, and **0 with the pre-filter** (worst phase margin 26 deg, gain margin
+4.1 dB; massless nozzle 36 deg / 5.6 dB).
+
+**Campaigns** - 2700 flights each (135 entry states x 20), the whole imperfect world:
+
+| run | servo | motor | mitigation | success | rate p95 | hinge torque peak | reaction p95 |
+|---|---|---|---|---|---|---|---|
+| S0 | slow (2000 deg/s2) | massless | - | 96.0 % | 12.1 deg/s | - | - |
+| S1 | slow | estimate | none | 96.0 % | 12.0 | 5.9 N cm | 24 N cm |
+| S2 | slow | estimate | pre-filter | 96.0 % | 12.3 | 5.8 N cm | 24 N cm |
+| F0 | fast (30000 deg/s2) | massless | - | 95.4 % | 11.7 | - | - |
+| F1 | fast | estimate | none | 95.5 % | 11.7 | 74 N cm | 363 N cm |
+| F2 | fast | estimate | pre-filter | 95.6 % | 11.9 | 74 N cm | 363 N cm |
+| F3 | fast | estimate | feedback | 95.9 % | 11.8 | 74 N cm | 363 N cm |
+| F4 | fast | estimate | both | 95.3 % | 11.9 | 74 N cm | 363 N cm |
+| H1 | fast | 2.5x heavier | none | 95.7 % | 12.9 | 185 N cm | 908 N cm |
+| H2 | fast | 2.5x heavier | pre-filter | 95.5 % | 12.2 | 185 N cm | 907 N cm |
+| H3 | fast | 2.5x heavier | pre-filter, K under-estimated 2x | 95.9 % | 12.0 | 186 N cm | - |
+
+Every row is inside +/-0.7 points, i.e. sampling. With the gains fitted here
+(`tvc_gains.json`, softer than the firmware's) the 3-D loop does not chatter even with
+the heavy motor and the fast servo; the only hint is the rate p95 of the heavy motor
+without the filter. The instability shows in the linear analysis and in the firmware's
+host test (`guid_test`, firmware gains, a servo without an acceleration limit: a 3x heavy
+motor without the filter chatters at 400 reversals/s, rate rms 19 deg/s; with it, 1.8
+deg/s). So it is real, it depends on the servo and the gains, and the filter costs
+nothing here - hence ON. The peak hinge torque and reaction are set by the servo's
+acceleration limit, not by the filter: any sizeable move runs the servo at its maximum
+acceleration for a moment, `J_p * eps_max` (heavy: 0.007 x 262 rad/s2 = 1.83 N m). Size
+the servo for that, divided by the linkage ratio.
+
+**Numbers.** Defaults are estimates (assembly 0.50 / 0.23 kg, CG 20 / 25 mm nozzle side,
+J_p of a 240 x 38 mm cylinder): S 10.0 / 5.8 g m, J_p 28 / 14 kg cm2, K 98 / 55 kg cm2,
+2.1 % of the vehicle's transverse MMOI. They are `--gim-s-full`, `--gim-s-empty`,
+`--gim-j-full`, `--gim-j-empty` (and in the GUI with the environment); `--no-twd` is the
+old massless nozzle. How to measure them - static moment on a kitchen scale, the motor as
+a physical pendulum, a nozzle step on the hung vehicle as a check - is in the flight
+code's `docs/TVC_GIMBAL_REAKCE.md` (Czech); `twd_analysis.py measure` does the sums and
+prints the flags.
+
 ## The audit (October 2026): physics, control theory, algorithm
 
 Everything was re-read line by line - plant, aerodynamics, actuators, guidance,

@@ -238,8 +238,64 @@ FIN_CTRL_LEAD = 40.0      # m above the commanded ignition altitude at which the
 # the defaults. Indices into that array:
 (V_AREA, V_IT, V_IA, V_LGIMB, V_LCP, V_CNA,
  V_SRV_MAX, V_SRV_RATIO, V_SRV_SPEED, V_SRV_ACCEL, V_SRV_QUANT,
- V_THR_SPEED, V_THR_ACCEL, V_KMIN, V_KMAX) = range(15)
-N_VEH = 15
+ V_THR_SPEED, V_THR_ACCEL, V_KMIN, V_KMAX,
+ V_GS_FULL, V_GS_EMPTY, V_GJ_FULL, V_GJ_EMPTY,
+ V_TWD_COMP, V_TWD_WF, V_TWD_WMAX, V_TWD_KMODEL, V_TWD_LAG,
+ V_TWD_SRV_WN) = range(25)
+N_VEH = 25
+
+# ---------------------------------------------------------------------------
+# THE SWINGING MOTOR ("tail wags dog")
+#
+# The gimbal pivot is not at the centre of mass of what it swings. The 240 mm
+# motor sits 100 mm above the pivot (towards the fins) and 140 mm below it
+# (towards the nozzle / nose tip), so - with the mount - the swinging assembly's
+# centre of mass is a couple of centimetres from the pivot on the NOZZLE side.
+# Two consequences, both modelled in the plant:
+#
+#   1. Swinging it accelerates a mass and an inertia, and the servo has to push
+#      against the airframe to do that. The reaction on the airframe is
+#          tau_twd = -K (b x s'')       K = J_p + S * L
+#      where s is the nozzle deflection vector, J_p the assembly's inertia about
+#      the pivot, S = m*l its static moment about the pivot (+ = nozzle side) and
+#      L the CG -> pivot arm. The thrust's own moment is -L*T (b x s), so
+#          I theta'' = -(T*L) delta - K delta''
+#      and the transfer function delta -> theta has a pair of zeros on the
+#      imaginary axis at w_twd = sqrt(T*L/K). Above w_twd the reaction beats the
+#      thrust and the nozzle turns the vehicle the WRONG way: a feedback loop
+#      that still has gain up there oscillates.
+#   2. Deflecting it moves the vehicle's centre of mass sideways by S*delta/M,
+#      which lengthens the thrust moment arm to L + S/M (tiny, but free to model).
+#
+# The assembly loses its propellant during the burn, so S and J are given loaded
+# and empty and interpolated on the propellant burned. These are the numbers to
+# MEASURE on the ground - see twd_analysis.py --help and the README.
+GIM_S_FULL = 0.010        # kg m, static moment of the swinging assembly, loaded
+GIM_S_EMPTY = 0.0058      # kg m, ... after burnout
+GIM_J_FULL = 0.0028       # kg m2, its MMOI about the pivot axis, loaded
+GIM_J_EMPTY = 0.0014      # kg m2, ... after burnout
+# The controller's answer (see the controller and the README):
+#   * momentum-consistent feedback: the attitude loop is fed the rate (and the
+#     angle) the airframe WOULD have without the swinging mass,
+#         w_H = w + (K/I) (b x s'),   e_H = e - (K/I) (b x s)
+#     which removes the imaginary zeros from the loop exactly when K is right.
+#   * a second-order pre-filter on the nozzle command, its bandwidth scheduled at
+#     TWD_WF_RATIO * w_twd(thrust) and capped, so the command has no energy where
+#     the reaction wins - the safety net for when K is wrong.
+TWD_COMP = 0.0            # 1 = momentum-consistent feedback on, 0 = off (see README:
+                          # it buys no robustness and costs some if K is over-estimated)
+TWD_WF_RATIO = 2.0        # pre-filter bandwidth / w_twd; 0 = no pre-filter
+TWD_WF_MAX = 150.0        # rad/s, cap on the pre-filter bandwidth
+TWD_ZETA_F = 0.7          # pre-filter damping
+TWD_K_MODEL = 1.0         # the K the flight computer assumes, x the true one
+TWD_LAG = 0.010           # s, sensor -> computer lag the compensation lines up with
+# The compensation must be fed where the nozzle REALLY is, not where it was told to
+# go: fed the raw command it becomes a loop of its own, command -> compensation ->
+# command, whose gain rises with frequency exactly like the reaction it is meant to
+# cancel (twd_analysis.py shows it unstable at every thrust). So the computer runs a
+# second-order MODEL of the servo on its own command and uses that.
+TWD_SERVO_WN = 60.0       # rad/s, servo model bandwidth (measure the servo)
+TWD_ZETA_M = 0.7          # servo model damping
 
 # Rates
 DT_PHYS = 0.001           # plant step [s]
@@ -406,6 +462,15 @@ ENV_FIELDS = [
     ("Fin stall",          "fin_stall",   "deg",   "no CFD past 10 deg - an assumption"),
     ("Attitude integral",  "att_ki",      "1/s",   "nozzle loop; 0 = none"),
     ("Planner margin",     "plan_margin", "frac",  "thrust the planner does not count on"),
+    ("Swing S loaded",     "gim_s_full",  "kg m",  "motor static moment about the pivot, + nozzle side"),
+    ("Swing S empty",      "gim_s_empty", "kg m",  "same, burnt out"),
+    ("Swing J loaded",     "gim_j_full",  "kg m2", "motor MMOI about the pivot axis"),
+    ("Swing J empty",      "gim_j_empty", "kg m2", "same, burnt out"),
+    ("Nozzle pre-filter",  "twd_wf_ratio", "x w_twd", "pre-filter bandwidth; 0 = off"),
+    ("Pre-filter cap",     "twd_wf_max",  "rad/s", "pre-filter bandwidth ceiling"),
+    ("K the code assumes", "twd_k_model", "x true", "robustness: try 0.5 and 2"),
+    ("Swing comp. lag",    "twd_lag",     "s",     "only with --twd-comp"),
+    ("Swing servo model",  "twd_servo_wn", "rad/s", "only with --twd-comp"),
 ]
 
 
@@ -424,7 +489,7 @@ def default_delay_pad(spread):
     """
     return min(max(spread + 0.10, 0.20), 0.70)
 
-N_OUT = 19                # length of the per-flight result vector
+N_OUT = 21                # length of the per-flight result vector
 N_TEL = 26                # telemetry columns:
 #  0 t   1 h   2 vz   3 x   4 vx   5 tilt   6 thrust   7 clamp   8 servo1  9 servo2
 # 10 |w| 11 D9 thrust  12 fin1  13 fin2  14 roll rate  15 y   16-18 thrust axis b
@@ -1209,6 +1274,15 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
     thr_accel = veh[V_THR_ACCEL]
     k_min = veh[V_KMIN]
     k_max = veh[V_KMAX]
+    gs_full = veh[V_GS_FULL]
+    gs_empty = veh[V_GS_EMPTY]
+    gj_full = veh[V_GJ_FULL]
+    gj_empty = veh[V_GJ_EMPTY]
+    twd_comp = veh[V_TWD_COMP]
+    twd_wf = veh[V_TWD_WF]
+    twd_wmax = veh[V_TWD_WMAX]
+    twd_kmodel = veh[V_TWD_KMODEL]
+    twd_wm = veh[V_TWD_SRV_WN]
 
     # ---- per-flight draws ------------------------------------------------
     ign_delay = np.random.uniform(0.0, ign_delay_max)
@@ -1367,6 +1441,20 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
     srv1 = srv2 = 0.0            # servo angles [deg]
     sr1 = sr2 = 0.0              # servo rates [deg/s]
     cmd1 = cmd2 = 0.0
+    # the swinging motor: pre-filter state (NOZZLE rad, rad/s) and a short history
+    # of it, which the momentum-consistent feedback reads `twd_lag` old
+    pf1 = pf2 = 0.0
+    pfd1 = pfd2 = 0.0
+    sm1 = sm2 = 0.0              # servo MODEL: nozzle rad, rad/s
+    smd1 = smd2 = 0.0
+    n_twd = int(veh[V_TWD_LAG] / (DT_PHYS * CTRL_DIV) + 0.5)
+    if n_twd > 15:
+        n_twd = 15
+    twd_buf = np.zeros((16, 4))
+    twd_pos = 0
+    k_hat = 0.0                  # the computer's K = J_p + S*L [kg m2]
+    q_hinge_max = 0.0            # peak torque the nozzle hinge needed [N m]
+    tq_twd_max = 0.0             # peak reaction torque on the airframe [N m]
     # The clamp starts WIDE OPEN and stays open through the ignition transient. A
     # clamp that is already blocking when the grain lights is sitting in the path of
     # the chuff: it eats the startup spike, and the actuator then has to travel the
@@ -1624,6 +1712,41 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
             I_t = mass * it_coef
             I_a = mass * ia_coef
 
+            # ---- the swinging motor, as the flight computer models it ----
+            # K = J_p + S*L from the measured loaded / empty values, interpolated
+            # on the propellant the TABLE says has burned.
+            fb_c = 0.0
+            if tb > 0.0:
+                fb_c = clampf(main_burned(tb, mt, mc, prop_mass, i_total) / prop_mass,
+                              0.0, 1.0)
+            k_hat = twd_kmodel * ((gj_full + (gj_empty - gj_full) * fb_c)
+                                  + (gs_full + (gs_empty - gs_full) * fb_c) * l_gimb)
+            # Momentum-consistent feedback. With the motor swinging, the airframe's
+            # rate is w = w_H - (K/I)(b x s'), where w_H is driven by the THRUST alone
+            # (dH/dt = -L T (b x s)). Feeding w_H back instead of w removes the
+            # reaction - and the imaginary zeros it puts in the loop - from what the
+            # controller sees. s and s' come from the computer's servo MODEL (see
+            # TWD_SERVO_WN), read twd_lag old to line up with the late measurement.
+            if twd_comp > 0.5 and engine_on and k_hat > 0.0:
+                rd_t = (twd_pos - n_twd) % 16
+                hs1 = math.sin(twd_buf[rd_t, 0])
+                hs2 = math.sin(twd_buf[rd_t, 1])
+                hd1 = twd_buf[rd_t, 2]
+                hd2 = twd_buf[rd_t, 3]
+                kk = k_hat / I_t
+                sx_ = hs1 * c1x + hs2 * c2x
+                sy_ = hs1 * c1y + hs2 * c2y
+                sz_ = hs1 * c1z + hs2 * c2z
+                dx_ = hd1 * c1x + hd2 * c2x
+                dy_ = hd1 * c1y + hd2 * c2y
+                dz_ = hd1 * c1z + hd2 * c2z
+                gtx += kk * (eby * dz_ - ebz * dy_)
+                gty += kk * (ebz * dx_ - ebx * dz_)
+                gtz += kk * (ebx * dy_ - eby * dx_)
+                eax -= kk * (eby * sz_ - ebz * sy_)
+                eay -= kk * (ebz * sx_ - ebx * sz_)
+                eaz -= kk * (ebx * sy_ - eby * sx_)
+
             # aero feedforward: tau = L_CP * (b x F_normal). It needs the velocity
             # through the AIR; with no wind knowledge the computer can only use its
             # ground velocity, with a pre-flight wind estimate it subtracts the
@@ -1743,6 +1866,32 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
             cmd2 = math.degrees(math.asin(sd2)) * srv_ratio
             cmd1 = clampf(cmd1, -srv_max, srv_max)
             cmd2 = clampf(cmd2, -srv_max, srv_max)
+            # ---- pre-filter against the swinging motor ----
+            # Second order, bandwidth twd_wf * w_twd(thrust), capped: the command
+            # keeps nothing at the frequencies where the reaction of the swinging
+            # mass beats the thrust's own torque. Two half steps of semi-implicit
+            # Euler: 150 rad/s x 2.5 ms = 0.375, well inside its w dt < 2.
+            n_c1 = math.radians(cmd1 / srv_ratio)
+            n_c2 = math.radians(cmd2 / srv_ratio)
+            if not engine_on:
+                pf1 = pf2 = pfd1 = pfd2 = 0.0
+            elif twd_wf > 0.0 and k_hat > 0.0:
+                w_tw = math.sqrt(t_est * l_gimb / k_hat)
+                wf_ = twd_wf * w_tw
+                if wf_ > twd_wmax:
+                    wf_ = twd_wmax
+                hdt = 0.5 * dt_c
+                for _k in range(2):
+                    pfd1 += hdt * (wf_ * wf_ * (n_c1 - pf1) - 2.0 * TWD_ZETA_F * wf_ * pfd1)
+                    pfd2 += hdt * (wf_ * wf_ * (n_c2 - pf2) - 2.0 * TWD_ZETA_F * wf_ * pfd2)
+                    pf1 += hdt * pfd1
+                    pf2 += hdt * pfd2
+                cmd1 = clampf(math.degrees(pf1) * srv_ratio, -srv_max, srv_max)
+                cmd2 = clampf(math.degrees(pf2) * srv_ratio, -srv_max, srv_max)
+            else:
+                pfd1 = (n_c1 - pf1) / dt_c
+                pfd2 = (n_c2 - pf2) / dt_c
+                pf1, pf2 = n_c1, n_c2
             if srv_quant > 0.0:
                 cmd1 = math.floor(cmd1 / srv_quant + 0.5) * srv_quant
                 cmd2 = math.floor(cmd2 / srv_quant + 0.5) * srv_quant
@@ -1753,6 +1902,26 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
                 # against a demand it cannot meet and starts the burn centred.
                 cmd1 = 0.0
                 cmd2 = 0.0
+            # servo model on what actually goes out (filtered, quantised), two
+            # half steps of semi-implicit Euler
+            if engine_on and twd_wm > 0.0:
+                q1 = math.radians(cmd1 / srv_ratio)
+                q2 = math.radians(cmd2 / srv_ratio)
+                hdt = 0.5 * dt_c
+                for _k in range(2):
+                    smd1 += hdt * (twd_wm * twd_wm * (q1 - sm1)
+                                   - 2.0 * TWD_ZETA_M * twd_wm * smd1)
+                    smd2 += hdt * (twd_wm * twd_wm * (q2 - sm2)
+                                   - 2.0 * TWD_ZETA_M * twd_wm * smd2)
+                    sm1 += hdt * smd1
+                    sm2 += hdt * smd2
+            else:
+                sm1 = sm2 = smd1 = smd2 = 0.0
+            twd_buf[twd_pos, 0] = sm1
+            twd_buf[twd_pos, 1] = sm2
+            twd_buf[twd_pos, 2] = smd1
+            twd_buf[twd_pos, 3] = smd2
+            twd_pos = (twd_pos + 1) % 16
 
             # ---------------- fin allocation ----------------
             # The fins pick up what the gimbal cannot: the whole demand while the
@@ -1917,6 +2086,7 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
         # v = sqrt(2*a*|e|). A plain "slew at max speed until you arrive" model
         # overshoots by tens of degrees at 500 deg/s and turns the actuator itself
         # into the dominant instability.
+        sr1_old, sr2_old = sr1, sr2
         e_s = act1 - srv1
         d_s = 1.0 if e_s > 0.0 else (-1.0 if e_s < 0.0 else 0.0)
         v_t = d_s * min(srv_speed, math.sqrt(2.0 * srv_accel * abs(e_s)))
@@ -2086,10 +2256,51 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
             f_tz += thr_boost * (cc_b * bz - ss_b * mz)
         # gimbal moment = (-L*b) x F: perpendicular to b, so no roll torque exists
         # the booster is aimed through the CG, so only the main motor's nozzle
-        # produces a moment
-        ttx = -l_gimb * thrust_main * (by * sz - bz * sy)
-        tty = -l_gimb * thrust_main * (bz * sx - bx * sz)
-        ttz = -l_gimb * thrust_main * (bx * sy - by * sx)
+        # produces a moment. The arm is L + S/M: deflecting the motor moves the
+        # vehicle's centre of mass sideways by S*delta/M.
+        fb_p = 0.0
+        if tb > 0.0:
+            fb_p = clampf(main_burned(tb, mt, mc, prop_mass, i_total) / prop_mass,
+                          0.0, 1.0)
+        g_s = gs_full + (gs_empty - gs_full) * fb_p
+        g_j = gj_full + (gj_empty - gj_full) * fb_p
+        l_arm = l_gimb + g_s / mass
+        ttx = -l_arm * thrust_main * (by * sz - bz * sy)
+        tty = -l_arm * thrust_main * (bz * sx - bx * sz)
+        ttz = -l_arm * thrust_main * (bx * sy - by * sx)
+        # ---- the swinging motor's reaction: tau = -K (b x s''), K = J_p + S*L ----
+        # s'' from the servo's actual motion (deg/s2 at the shaft -> nozzle rad/s2),
+        # d2/dt2 sin(n) = cos(n) n'' - sin(n) n'^2.
+        k_tw = g_j + g_s * l_gimb
+        if k_tw != 0.0:
+            nd1 = math.radians(sr1 / srv_ratio)
+            nd2 = math.radians(sr2 / srv_ratio)
+            ndd1 = math.radians((sr1 - sr1_old) / DT_PHYS / srv_ratio)
+            ndd2 = math.radians((sr2 - sr2_old) / DT_PHYS / srv_ratio)
+            a1_ = math.cos(n1) * ndd1 - math.sin(n1) * nd1 * nd1
+            a2_ = math.cos(n2) * ndd2 - math.sin(n2) * nd2 * nd2
+            sax = a1_ * c1x + a2_ * c2x
+            say = a1_ * c1y + a2_ * c2y
+            saz = a1_ * c1z + a2_ * c2z
+            rtx = -k_tw * (by * saz - bz * say)
+            rty = -k_tw * (bz * sax - bx * saz)
+            rtz = -k_tw * (bx * say - by * sax)
+            ttx += rtx
+            tty += rty
+            ttz += rtz
+            if engine_on:
+                rtm = math.sqrt(rtx * rtx + rty * rty + rtz * rtz)
+                if rtm > tq_twd_max:
+                    tq_twd_max = rtm
+                # what the nozzle hinge has to hold, per axis: the assembly's own
+                # inertia plus its static moment under the axial acceleration
+                a_ax_h = a_axial_meas if a_axial_meas > 0.0 else 0.0
+                qh1 = abs(g_j * ndd1 + g_s * a_ax_h * math.sin(n1))
+                qh2 = abs(g_j * ndd2 + g_s * a_ax_h * math.sin(n2))
+                if qh1 > q_hinge_max:
+                    q_hinge_max = qh1
+                if qh2 > q_hinge_max:
+                    q_hinge_max = qh2
 
         # What a strapdown accelerometer bolted to the body axis would read this
         # step, and the aerodynamic share of it. The estimator above uses these two
@@ -2220,6 +2431,8 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
     out[16] = dv_tilt
     out[17] = s_thr_sum / s_thr_n if s_thr_n > 0.0 else 0.0   # mean thrust deviation
     out[18] = alt_bias                                       # altitude error drawn
+    out[19] = q_hinge_max                                    # N m at the nozzle hinge
+    out[20] = tq_twd_max                                     # N m on the airframe
     return out, tel_i
 
 
@@ -2254,6 +2467,17 @@ class TvcConfig:
     servo_speed: float = TVC_MAX_SPEED    # deg/s
     servo_accel: float = TVC_MAX_ACCEL    # deg/s^2
     servo_quant: float = SERVO_QUANT      # deg
+    # the swinging motor (see GIM_* above). All four 0 = the old, massless nozzle.
+    gim_s_full: float = GIM_S_FULL        # kg m, static moment about the pivot, + nozzle side
+    gim_s_empty: float = GIM_S_EMPTY
+    gim_j_full: float = GIM_J_FULL        # kg m2 about the pivot axis
+    gim_j_empty: float = GIM_J_EMPTY
+    twd_comp: bool = False                # momentum-consistent feedback
+    twd_wf_ratio: float = TWD_WF_RATIO    # pre-filter bandwidth / w_twd (0 = off)
+    twd_wf_max: float = TWD_WF_MAX        # rad/s
+    twd_k_model: float = TWD_K_MODEL      # the K the computer assumes / the true K
+    twd_lag: float = TWD_LAG              # s
+    twd_servo_wn: float = TWD_SERVO_WN    # rad/s, the servo model the compensation runs
     throttle_speed: float = THROTTLE_SPEED   # clamp travel per second
     throttle_accel: float = THROTTLE_ACCEL
     k_min: float = K_MIN                  # clamp range
@@ -2432,7 +2656,23 @@ class TvcConfig:
         v[V_THR_ACCEL] = self.throttle_accel
         v[V_KMIN] = self.k_min
         v[V_KMAX] = self.k_max
+        v[V_GS_FULL] = self.gim_s_full
+        v[V_GS_EMPTY] = self.gim_s_empty
+        v[V_GJ_FULL] = self.gim_j_full
+        v[V_GJ_EMPTY] = self.gim_j_empty
+        v[V_TWD_COMP] = 1.0 if self.twd_comp else 0.0
+        v[V_TWD_WF] = self.twd_wf_ratio
+        v[V_TWD_WMAX] = self.twd_wf_max
+        v[V_TWD_KMODEL] = self.twd_k_model
+        v[V_TWD_LAG] = self.twd_lag
+        v[V_TWD_SRV_WN] = self.twd_servo_wn
         return v
+
+    def twd_k(self, burned: float = 0.0) -> float:
+        """K = J_p + S*L of the swinging motor [kg m2], `burned` = 0 loaded, 1 empty."""
+        s_ = self.gim_s_full + (self.gim_s_empty - self.gim_s_full) * burned
+        j_ = self.gim_j_full + (self.gim_j_empty - self.gim_j_full) * burned
+        return j_ + s_ * self.l_gimbal
 
     def gains(self):
         """The seven numbers the tuner searches, in one place."""
@@ -2716,6 +2956,10 @@ def summarise(camp):
         "dv_tilt": float(flat[:, 16].mean()),
         "dv_clamp": float(flat[:, 11].mean()),
         "burnout_rate": flat[:, 10].mean() * 100.0,
+        # the swinging motor (older saved campaigns do not have these columns)
+        "p95_hinge": float(np.percentile(flat[:, 19], 95)) if flat.shape[1] > 20 else 0.0,
+        "max_hinge": float(flat[:, 19].max()) if flat.shape[1] > 20 else 0.0,
+        "p95_twd": float(np.percentile(flat[:, 20], 95)) if flat.shape[1] > 20 else 0.0,
         "flat": flat,
     }
 
@@ -3238,6 +3482,21 @@ def print_report(camp):
           f" ({cfg.servo_max / cfg.servo_ratio:.1f} deg of nozzle), "
           f"{cfg.servo_speed:.0f} deg/s, {cfg.servo_accel:.0f} deg/s2, "
           f"step {cfg.servo_quant:.2f} deg")
+    k0, k1 = cfg.twd_k(0.0), cfg.twd_k(1.0)
+    if k0 > 0.0 or k1 > 0.0:
+        print(f"  swinging motor    : S {cfg.gim_s_full * 1000:.1f}/{cfg.gim_s_empty * 1000:.1f}"
+              f" g m, J_p {cfg.gim_j_full * 1e4:.1f}/{cfg.gim_j_empty * 1e4:.1f} kg cm2"
+              f" (loaded/empty) -> K = J_p + S L {k0 * 1e4:.1f}/{k1 * 1e4:.1f} kg cm2")
+        print(f"  w_twd             : {math.sqrt(12.0 * cfg.l_gimbal / max(k0, 1e-9)):.0f}"
+              f" rad/s at 12 N, {math.sqrt(120.0 * cfg.l_gimbal / max(k0, 1e-9)):.0f}"
+              f" rad/s at 120 N (loaded)")
+        print(f"  TWD mitigation    : momentum feedback "
+              f"{'ON' if cfg.twd_comp else 'off'} (K x {cfg.twd_k_model:.2f}, servo model "
+              f"{cfg.twd_servo_wn:.0f} rad/s, {cfg.twd_lag * 1000:.0f} ms), pre-filter "
+              + (f"{cfg.twd_wf_ratio:.2f} x w_twd, max {cfg.twd_wf_max:.0f} rad/s"
+                 if cfg.twd_wf_ratio > 0.0 else "off"))
+    else:
+        print("  swinging motor    : massless nozzle (no reaction modelled)")
     print(f"  clamp             : {cfg.k_min:.2f}-{cfg.k_max:.2f} at "
           f"{cfg.throttle_speed:.1f} /s")
     f = cfg.fin_set()
@@ -3308,6 +3567,11 @@ def print_report(camp):
           f"mean clamp {s['mean_k']:.2f}")
     print(f"  dV spent on steering       : {s['dv_tilt']:5.2f} m/s "
           f"(clamp waste {s['dv_clamp']:5.1f} m/s)")
+    if s["max_hinge"] > 0.0:
+        print(f"  nozzle hinge torque        : p95 {s['p95_hinge'] * 100:5.1f} N cm, "
+              f"max {s['max_hinge'] * 100:5.1f} N cm  (servo sees / "
+              f"{cfg.servo_ratio:.1f} through the linkage)")
+        print(f"  reaction on the airframe   : p95 of the peak {s['p95_twd'] * 100:5.1f} N cm")
     print()
     n_h = camp["out"].shape[1] * camp["out"].shape[2]
     n_v = camp["out"].shape[0] * camp["out"].shape[2]
@@ -3554,6 +3818,16 @@ def main():
     ap.add_argument("--servo-accel", type=float, default=TVC_MAX_ACCEL,
                     help="deg/s^2")
     ap.add_argument("--servo-quant", type=float, default=SERVO_QUANT, help="deg")
+    tw = ap.add_argument_group(
+        "swinging motor ('tail wags dog')",
+        "Mass properties of everything the gimbal swings, about the pivot, loaded and "
+        "empty (measure them - see twd_analysis.py --help). S is the static moment "
+        "m*l, + when the centre of mass is on the NOZZLE side of the pivot. The numbers "
+        "themselves are --gim-s-full ... --twd-servo-wn, listed with the environment.")
+    tw.add_argument("--no-twd", action="store_true",
+                    help="massless nozzle: no reaction modelled (the old plant)")
+    tw.add_argument("--twd-comp", action="store_true",
+                    help="controller: momentum-consistent feedback ON (off by default)")
     ap.add_argument("--throttle-speed", type=float, default=THROTTLE_SPEED,
                     help="clamp travel per second [1/s]")
     ap.add_argument("--throttle-accel", type=float, default=THROTTLE_ACCEL)
@@ -3684,6 +3958,7 @@ def main():
                     servo_max=args.servo_max, servo_ratio=args.servo_ratio,
                     servo_speed=args.servo_speed, servo_accel=args.servo_accel,
                     servo_quant=args.servo_quant,
+                    twd_comp=args.twd_comp,
                     throttle_speed=args.throttle_speed,
                     throttle_accel=args.throttle_accel,
                     k_min=args.k_min, k_max=args.k_max,
@@ -3718,6 +3993,8 @@ def main():
     from dataclasses import replace as _replace
     cfg = _replace(cfg, wind_known=args.wind_known, fin_freefall=args.fin_freefall,
                    **{a: getattr(args, "env_" + a) for _l, a, _u, _n in ENV_FIELDS})
+    if args.no_twd:
+        cfg = _replace(cfg, gim_s_full=0.0, gim_s_empty=0.0, gim_j_full=0.0, gim_j_empty=0.0)
     if args.perfect:
         cfg = cfg.perfect()
     if args.tune:
