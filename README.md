@@ -21,6 +21,23 @@ python -m pip install -r requirements.txt
 campaign from the command line (`--help` lists every option, `--verify` runs the
 self-checks).
 
+### Driving it from another program (`landsim_api.py`)
+
+Every input field (label, default, unit, hint), the switches and the jobs live in
+`landsim_api.py`; `gui.py` takes them from there, and so does the Daidalos diagnostic
+console, whose *LandSim simulace* tab runs everything below without opening this GUI.
+
+    python landsim_api.py describe          # JSON: groups, fields, switches, modes
+    python landsim_api.py run spec.json     # one job
+
+`spec.json` is `{"mode": ..., "values": {"mass": "2.85", ...}, "choices": {"motor":
+"long", ...}, "out_dir": ..., "stop_file": ...}`; missing values are the defaults.
+Modes: `campaign`, `single`, `tune`, `window1d`, `ascent`, `twd`, `verify`, `info`. The
+log streams on stdout, `@@PROGRESS done total` lines carry the progress, the job stops
+when `stop_file` appears, and the last line, `@@RESULT path`, points to `result.json`
+(headline, figures, the summary / gains / flight vector). `API_VERSION` changes only
+when this protocol does. Tests: `python -m pytest test_landsim_api.py`.
+
 1D (vertical axis only) simulation of a propulsive landing of a small rocket with
 a solid motor that can only be throttled by thrust-spoiler flaps.
 

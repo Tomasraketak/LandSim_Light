@@ -45,128 +45,16 @@ from landsim import (Config, Motor, Booster, MOTOR_TABLES, NEVER, Cancelled,
 
 # --------------------------------------------------------------------------- #
 #  Field tables.  (label, key, default, unit, hint)
-#  Every numeric input in the whole GUI lives in one dict of StringVars keyed by
-#  the second column, so any page can read any field.
+#  They live in landsim_api.py, shared with every other front end (the Daidalos
+#  diagnostic console runs the same simulations through it). Every numeric input
+#  in the whole GUI lives in one dict of StringVars keyed by the second column, so
+#  any page can read any field.
 # --------------------------------------------------------------------------- #
-AIRFRAME_FIELDS = [
-    ("Gross mass",        "mass",         "2.85",  "kg",    "incl. propellant"),
-    ("Propellant mass",   "propellant",   "0.277", "kg",    "consumed during the burn"),
-    ("Diameter",          "diameter",     "105",   "mm",    "reference diameter"),
-    ("Reference area",    "area",         "",      "cm2",   "empty = from the diameter (1-D only)"),
-    ("Cd (axial)",        "cd",           "0.35",  "-",     "drag coefficient"),
-    ("Air density",       "rho",          "1.225", "kg/m3", "sea level = 1.225"),
-]
-
-INERTIA_FIELDS = [
-    ("MMOI transverse",   "mmoi",         "0.466", "kg m2", "pitch/yaw, at the gross mass"),
-    ("MMOI roll",         "mmoi_r",       "0.0039", "kg m2", "about the long axis"),
-    ("Gimbal arm",        "lgimb",        "0.50",  "m",     "CG -> nozzle pivot"),
-    ("Body lift arm",     "lcp",          "-0.60", "m",     "CG -> body normal-force centre, + aft (- = towards the leading end)"),
-    ("Body CN_alpha",     "cna",          "2.0",   "1/rad", "normal-force slope"),
-]
-
-ACTUATOR_FIELDS = [
-    ("Servo travel",      "srvmax",       "10",    "deg +/-", "TVC servo limit"),
-    ("Servo ratio",       "srvratio",     "2.0",   "srv/nozzle", "linkage"),
-    ("Servo speed",       "srvspd",       "500",   "deg/s", ""),
-    ("Servo accel",       "srvacc",       "2000",  "deg/s2", ""),
-    ("Servo step",        "srvq",         "0.15",  "deg",   "command quantisation"),
-    ("Clamp min",         "throttle_min", "0.10",  "-",     "0.10 = flaps spoil 90 %"),
-    ("Clamp max",         "kmax",         "1.00",  "-",     ""),
-    ("Clamp speed",       "thrspd",       "12.84", "1/s",   "clamp travel per second"),
-    ("Clamp accel",       "thracc",       "257",   "1/s2",  ""),
-]
-
-MOTOR_FIELDS = [
-    ("Thrust multiplier", "thrust_mult",  "1.0",   "x",     "scales the whole table"),
-    ("D9 boosters",       "boosters",     "1",     "-",     "carried; the rule decides"),
-    ("D9 cant",           "b_cant",       "15",    "deg",   "aimed through the CG"),
-    ("D9 mount azimuth",  "b_azim",       "0",     "deg",   "body-fixed"),
-    ("D9 window (1-D)",   "booster_window", "",    "s",     "empty = burn + 4 s"),
-]
-
-FIN_FIELDS = [
-    ("Fin count",         "fin_count",    "4",     "-",     ""),
-    ("Max deflection",    "fin_deflect",  "15",    "deg +/-", ""),
-    ("Travel time",       "fin_travel",   "0.05",  "s",     "end stop to end stop "
-                                                    "(BMS-117WV+ derated)"),
-    ("Arm from CG",       "fin_arm",      "0.50",  "m",     "aft"),
-    ("Root chord",        "fin_root",     "120",   "mm",    ""),
-    ("Tip chord",         "fin_tip",      "63",    "mm",    ""),
-    ("Span (height)",     "fin_span",     "70",    "mm",    ""),
-]
-
-SCENARIO_1D_FIELDS = [
-    ("Drop altitude",     "drop_alt",     "150",   "m",     "where the free fall starts"),
-    ("Initial velocity",  "v0",           "0",     "m/s",   "+ up, 0 = from rest"),
-    ("Soft-landing limit", "limit",       "3.0",   "m/s",   "max touchdown speed"),
-    ("Search from",       "search_min",   "1",     "m",     "lowest ignition altitude"),
-    ("Search to",         "search_max",   "",      "m",     "empty = drop altitude"),
-    ("Throttle phase",    "phase",        "0.1",   "s",     "one throttle step"),
-    ("Time step",         "dt",           "0.002", "s",     "integration step"),
-    ("Scan step",         "coarse_step",  "5",     "m",     "altitude scan"),
-    ("Edge tolerance",    "tol",          "0.25",  "m",     "bisection precision"),
-    ("Population",        "pop",          "64",    "-",     "optimiser population"),
-    ("Generations",       "gen",          "120",   "-",     "optimiser generations"),
-]
-
-CAMPAIGN_FIELDS = [
-    ("Flights per cell",  "runs",         "40",    "-",     ""),
-    ("Release from",      "h_lo",         "140",   "m",     ""),
-    ("Release to",        "h_hi",         "180",   "m",     ""),
-    ("Release step",      "h_step",       "5",     "m",     ""),
-    ("|vx| max",          "vx_max",       "7",     "m/s",   ""),
-    ("vx step",           "vx_step",      "1",     "m/s",   ""),
-    ("Igniter delay",     "ign_delay",    "0.3",   "s",     "U(0, x) from command"),
-    ("Delay pad",         "delay_pad",    "",      "s",     "what guidance plans "
-                                                   "for; empty = delay + 0.1 s"),
-    ("Thrust scatter",    "scatter",      "0.15",  "+/- frac", "instantaneous"),
-    ("Scatter window",    "tau",          "0.7",   "s",     "correlation time"),
-    ("Roll rate max",     "roll",         "90",    "deg/s", "U(0, x), either sign"),
-    ("Altitude bias",     "alt_bias",     "1.0",   "+/- m", "how wrong the altitude "
-                                                   "is before the lidar sees ground"),
-    ("Lidar acquires at", "lidar_acq",    "7.0",   "m",     "the bias is corrected "
-                                                   "here; 0 = never"),
-    ("Lidar blend",       "lidar_blend",  "0.0",   "s",     "ease the correction in; "
-                                                   "0 = step, which is what hardware does"),
-    ("Altitude margin",   "alt_pad",      "1.0",   "m",     "how much LOWER than the "
-                                                   "altimeter the guidance assumes it may be"),
-    ("Figure directory",  "figdir",       "figures", "",    "each run gets a subfolder"),
-]
-
-# What the landing gear will survive. These decide pass/fail and nothing else - the
-# controller never sees them.
-GATE_FIELDS = [
-    ("Vertical limit",    "gate_vz",      "4.0",   "m/s",   "touchdown |vz|"),
-    ("Horizontal limit",  "gate_vh",      "0.5",   "m/s",   "touchdown |vh| - a scrape tips it over"),
-    ("Tilt limit",        "gate_tilt",    "4.0",   "deg",   "off vertical at touchdown"),
-    ("Rate limit",        "gate_rate",    "30",    "deg/s", "transverse rate (roll is not gated)"),
-]
-
-GAIN_FIELDS = [
-    ("TVC bandwidth",     "wn",           "7.886", "rad/s", "motor lit"),
-    ("TVC damping",       "zeta",         "0.600", "-",     ""),
-    ("TVC schedule",      "sched_tvc",    "0.600", "exp",   "on (T / 100 N)"),
-    ("Fin bandwidth",     "wn_fin",       "9.210", "rad/s", "motor unlit"),
-    ("Fin damping",       "zeta_fin",     "1.483", "-",     ""),
-    ("Fin schedule",      "sched_fin",    "0.470", "exp",   "on (q / 700 Pa)"),
-    ("Roll damper",       "roll_gain",    "0.300", "rad/s", ""),
-    ("Tilt cone at pad",  "tilt_min",     "1.5",   "deg",   "keep it WELL under the tilt gate"),
-    ("Tilt cone slope",   "tilt_slope",   "1.5",   "deg/m", "how fast the cone opens with altitude"),
-    ("Tilt cone cap",     "tilt_cap",     "20",    "deg",   "the widest it ever gets"),
-    ("Tune candidates",   "tune_budget",  "60",    "sets",  ""),
-    ("Tune runs/cell",    "tune_runs",    "12",    "flights", ""),
-    ("Tune workers",      "tune_workers", "0",     "-",     "0 = one per core"),
-]
-
-# Environment, sensors and hardware imperfections - generated from the simulation's
-# own list, so the two can never disagree about names or defaults.
-ENV_FIELDS = [(lab, attr, f"{getattr(tvc_sim.TvcConfig, attr):g}", unit, note)
-              for lab, attr, unit, note in tvc_sim.ENV_FIELDS]
-
-ALL_FIELDS = (AIRFRAME_FIELDS + INERTIA_FIELDS + ACTUATOR_FIELDS + MOTOR_FIELDS
-              + FIN_FIELDS + SCENARIO_1D_FIELDS + CAMPAIGN_FIELDS + GATE_FIELDS
-              + GAIN_FIELDS + ENV_FIELDS)
+import landsim_api                                       # noqa: E402
+from landsim_api import (AIRFRAME_FIELDS, INERTIA_FIELDS, ACTUATOR_FIELDS,  # noqa: E402
+                         MOTOR_FIELDS, FIN_FIELDS, SCENARIO_1D_FIELDS,
+                         CAMPAIGN_FIELDS, GATE_FIELDS, GAIN_FIELDS, ENV_FIELDS,
+                         ALL_FIELDS, CircularConfig)
 
 
 MPL_HINT = ("  A 'No module named matplotlib.backends.registry' error means a HALF-"
@@ -239,18 +127,6 @@ class Tooltip:
         if self.tip:
             self.tip.destroy()
             self.tip = None
-
-
-class CircularConfig(Config):
-    """1-D config that allows the reference area to be overridden directly."""
-
-    area_override: float | None = None
-
-    @property
-    def area(self) -> float:
-        if getattr(self, "area_override", None):
-            return self.area_override
-        return math.pi * (self.diameter / 2.0) ** 2
 
 
 class App:
@@ -735,70 +611,19 @@ class App:
     # ------------------------------------------------------------------ #
     def build_config(self) -> CircularConfig:
         """The 1-D config: vehicle from page 1, scenario from page 2."""
-        cfg = CircularConfig(
-            drop_altitude=self.num("drop_alt"),
-            gross_mass=self.num("mass"),
-            diameter=self.num("diameter") / 1000.0,
-            cd=self.num("cd"),
-            rho=self.num("rho"),
-            initial_velocity=self.num("v0", 0.0),
-            max_touchdown_speed=self.num("limit"),
-            throttle_min=self.num("throttle_min"),
-            phase_length=self.num("phase"),
-            dt=self.num("dt"),
-            n_boosters=max(0, int(self.num("boosters", 0))),
-            booster_window=(self.num("booster_window")
-                            if self.vars["booster_window"].get().strip() else None),
-            motor=Motor(self.motor_var.get(),
-                        propellant_mass=self.num("propellant"),
-                        thrust_multiplier=self.num("thrust_mult", 1.0)),
-        )
-        area_cm2 = self.vars["area"].get().strip()
-        cfg.area_override = (float(area_cm2.replace(",", ".")) / 1e4
-                             if area_cm2 else None)
-        if cfg.gross_mass <= cfg.motor.propellant_mass:
-            raise ValueError("gross mass must be larger than the propellant mass")
-        return cfg
+        return landsim_api.config_1d_from(self.api_values())
+
+    def api_values(self) -> "landsim_api.Values":
+        """Everything on the pages, in the shape landsim_api builds configs from."""
+        return landsim_api.Values(
+            {key: var.get() for key, var in self.vars.items()},
+            {"motor": self.motor_var.get(), "fins": bool(self.fin_on.get()),
+             "fin_brake": self.fin_brake.get(), "fin_aero": self.fin_aero.get(),
+             "fin_freefall": self.fin_ff.get(), "fin_drift": bool(self.fin_drift.get()),
+             "wind_known": bool(self.wind_known.get())})
 
     def tvc_config(self) -> "tvc_sim.TvcConfig":
-        n = self.num
-        return tvc_sim.TvcConfig(
-            motor=self.motor_var.get(),
-            gross_mass=n("mass"), propellant=n("propellant"),
-            diameter=n("diameter") / 1000.0, cd=n("cd"),
-            thrust_mult=n("thrust_mult", 1.0),
-            mmoi_transverse=n("mmoi"), mmoi_roll=n("mmoi_r"),
-            l_gimbal=n("lgimb"), l_cp=n("lcp"), cn_alpha=n("cna"),
-            servo_max=n("srvmax"), servo_ratio=n("srvratio"),
-            servo_speed=n("srvspd"), servo_accel=n("srvacc"),
-            servo_quant=n("srvq"), throttle_speed=n("thrspd"),
-            throttle_accel=n("thracc"),
-            k_min=n("throttle_min"), k_max=n("kmax"),
-            n_boosters=int(n("boosters", 0)),
-            booster_cant=n("b_cant"), booster_azimuth=n("b_azim"),
-            h_lo=n("h_lo"), h_hi=n("h_hi"), h_step=n("h_step"),
-            vx_max=n("vx_max"), vx_step=n("vx_step"), runs=int(n("runs")),
-            ign_delay_max=n("ign_delay"),
-            delay_pad=(n("delay_pad") if self.vars["delay_pad"].get().strip()
-                       else tvc_sim.default_delay_pad(n("ign_delay"))),
-            thrust_scatter=n("scatter"), thrust_tau=n("tau"), roll_max=n("roll"),
-            alt_bias_max=n("alt_bias"), lidar_acq=n("lidar_acq"),
-            lidar_blend=n("lidar_blend"), alt_pad=n("alt_pad"),
-            gate_vz=n("gate_vz"), gate_vh=n("gate_vh"), gate_tilt=n("gate_tilt"),
-            gate_omega=n("gate_rate"),
-            tilt_min=n("tilt_min"), tilt_slope=n("tilt_slope"),
-            tilt_cap=n("tilt_cap"),
-            wn=n("wn"), zeta=n("zeta"), wn_fin=n("wn_fin"), zeta_fin=n("zeta_fin"),
-            roll_gain=n("roll_gain"), sched_tvc=n("sched_tvc"),
-            sched_fin=n("sched_fin"),
-            fins=bool(self.fin_on.get()), fin_count=int(n("fin_count")),
-            fin_root=n("fin_root") / 1000.0, fin_tip=n("fin_tip") / 1000.0,
-            fin_span=n("fin_span") / 1000.0, fin_arm=n("fin_arm"),
-            fin_max_deflect=n("fin_deflect"), fin_travel_time=n("fin_travel"),
-            fin_brake=self.fin_brake.get(), fin_aero=self.fin_aero.get(),
-            fin_drift_null=bool(self.fin_drift.get()),
-            fin_freefall=self.fin_ff.get(), wind_known=bool(self.wind_known.get()),
-            **{attr: n(attr) for _l, attr, _d, _u, _n in ENV_FIELDS})
+        return landsim_api.tvc_config_from(self.api_values())
 
     # ------------------------------------------------------------------ #
     #  Page 5: the campaign's charts, live
