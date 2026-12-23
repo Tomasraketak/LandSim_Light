@@ -2659,7 +2659,7 @@ class TvcConfig:
     constant, so the GUI and the command line can change the vehicle rather than
     only the scenario.
     """
-    motor: str = "long"
+    motor: str = landsim.DEFAULT_MOTOR
     motor_curve: tuple = None        # explicit ((t [s], F [N]), ...) thrust curve; when
                                      # set it replaces the tabulated `motor`
     gross_mass: float = landsim.GROSS_MASS
@@ -4110,7 +4110,7 @@ def main():
     ap.add_argument("--h-step", type=float, default=5.0)
     ap.add_argument("--vx-max", type=float, default=7.0)
     ap.add_argument("--vx-step", type=float, default=1.0)
-    ap.add_argument("--motor", default="long", choices=sorted(landsim.MOTOR_TABLES))
+    ap.add_argument("--motor", default=landsim.DEFAULT_MOTOR, choices=sorted(landsim.MOTOR_TABLES))
     ap.add_argument("--mass", type=float, default=landsim.GROSS_MASS)
     ap.add_argument("--cd", type=float, default=CD_AXIAL)
     ap.add_argument("--diameter", type=float, default=DIAMETER * 1000,

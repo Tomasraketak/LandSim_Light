@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+import motor_curve
+
 # --------------------------------------------------------------------------- #
 #  Motor
 # --------------------------------------------------------------------------- #
@@ -94,6 +96,15 @@ MOTOR_TABLES = {
 MOTOR_TABLE = MOTOR_TABLE_LONG    # backwards-compatible default
 
 PROPELLANT_MASS = 0.277        # kg, consumed propellant
+DEFAULT_MOTOR = "long"
+
+# A measured or updated curve installed with `motor_curve.py install` (motors/nominal.json)
+# becomes THE landing motor, together with its propellant mass.
+NOMINAL_MOTOR = motor_curve.load_nominal()
+if NOMINAL_MOTOR is not None:
+    MOTOR_TABLES["nominal"] = NOMINAL_MOTOR["curve"]
+    PROPELLANT_MASS = float(NOMINAL_MOTOR["propellant_mass_kg"])
+    DEFAULT_MOTOR = "nominal"
 GROSS_MASS = 2.85              # kg, lift-off / total mass incl. propellant
 DIAMETER = 0.105               # m
 CD = 0.35                      # [-]
@@ -135,7 +146,7 @@ class Booster:
 class Motor:
     """Thrust curve reconstructed from the fraction-of-peak table."""
 
-    def __init__(self, table=MOTOR_TABLE, propellant_mass=PROPELLANT_MASS,
+    def __init__(self, table=DEFAULT_MOTOR, propellant_mass=PROPELLANT_MASS,
                  thrust_multiplier=1.0, name=None):
         if thrust_multiplier <= 0.0:
             raise ValueError("thrust multiplier must be > 0")
@@ -144,6 +155,10 @@ class Motor:
                 raise ValueError(f"unknown motor '{table}', "
                                  f"choose from {sorted(MOTOR_TABLES)}")
             name, table = table, MOTOR_TABLES[table]
+            if name == "nominal":            # an explicit [t, N] curve, not a fraction table
+                self.__dict__.update(Motor.from_curve(
+                    table, propellant_mass, thrust_multiplier, name).__dict__)
+                return
         self.name = name or "custom"
         rise = [(t, f) for _, f, t, _ in table]
         decay = [(t, f) for _, f, _, t in table]
@@ -784,7 +799,7 @@ def main():
                     help="minimum thrust fraction (flaps at 90 %% blocking)")
     ap.add_argument("--phase", type=float, default=0.1, help="throttle phase length [s]")
     ap.add_argument("--dt", type=float, default=0.002, help="integration step [s]")
-    ap.add_argument("--motor", choices=sorted(MOTOR_TABLES), default="long",
+    ap.add_argument("--motor", choices=sorted(MOTOR_TABLES), default=DEFAULT_MOTOR,
                     help="which motor lookup table to use "
                          "(long = 120 N / 2.6 s, short = 269 N / 1.55 s)")
     ap.add_argument("--thrust-mult", type=float, default=1.0,
