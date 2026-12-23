@@ -59,12 +59,21 @@ import landsim                                            # noqa: E402
 import tvc_sim                                            # noqa: E402
 from landsim import Config, Motor                         # noqa: E402
 
+# The defaults below come FROM the model wherever the model has the number. They used to be
+# typed in here, went stale (gimbal arm 0.50 against 0.70 m, the gains of an older fit), and
+# the GUI and the ground station's simulation tab flew a different rocket than the firmware.
+_GAINS = (tvc_sim.load_gains(os.path.join(HERE, "tvc_gains.json"))
+          or (tvc_sim.WN_DEFAULT, tvc_sim.ZETA_DEFAULT, tvc_sim.WN_FIN_DEFAULT,
+              tvc_sim.ZETA_FIN_DEFAULT, tvc_sim.FIN_ROLL_GAIN, 0.0, 0.0))
+_G = {k: f"{x:.6g}" for k, x in zip(("wn", "zeta", "wn_fin", "zeta_fin", "roll_gain",
+                                     "sched_tvc", "sched_fin"), _GAINS)}
+
 # --------------------------------------------------------------------------- #
 #  Field tables.  (label, key, default, unit, hint)
 # --------------------------------------------------------------------------- #
 AIRFRAME_FIELDS = [
     ("Gross mass",        "mass",         "2.85",  "kg",    "incl. propellant"),
-    ("Propellant mass",   "propellant",   "0.277", "kg",    "consumed during the burn"),
+    ("Propellant mass",   "propellant",   f"{landsim.PROPELLANT_MASS:g}", "kg",    "consumed during the burn"),
     ("Diameter",          "diameter",     "105",   "mm",    "reference diameter"),
     ("Reference area",    "area",         "",      "cm2",   "empty = from the diameter (1-D only)"),
     ("Cd (axial)",        "cd",           "0.35",  "-",     "drag coefficient"),
@@ -74,7 +83,7 @@ AIRFRAME_FIELDS = [
 INERTIA_FIELDS = [
     ("MMOI transverse",   "mmoi",         "0.466", "kg m2", "pitch/yaw, at the gross mass"),
     ("MMOI roll",         "mmoi_r",       "0.0039", "kg m2", "about the long axis"),
-    ("Gimbal arm",        "lgimb",        "0.50",  "m",     "CG -> nozzle pivot"),
+    ("Gimbal arm",        "lgimb",        f"{tvc_sim.L_GIMBAL:g}",  "m",     "CG -> nozzle pivot"),
     ("Body lift arm",     "lcp",          "-0.60", "m",     "CG -> body normal-force centre, + aft (- = towards the leading end)"),
     ("Body CN_alpha",     "cna",          "2.0",   "1/rad", "normal-force slope"),
 ]
@@ -158,13 +167,13 @@ GATE_FIELDS = [
 ]
 
 GAIN_FIELDS = [
-    ("TVC bandwidth",     "wn",           "7.886", "rad/s", "motor lit"),
-    ("TVC damping",       "zeta",         "0.600", "-",     ""),
-    ("TVC schedule",      "sched_tvc",    "0.600", "exp",   "on (T / 100 N)"),
-    ("Fin bandwidth",     "wn_fin",       "9.210", "rad/s", "motor unlit"),
-    ("Fin damping",       "zeta_fin",     "1.483", "-",     ""),
-    ("Fin schedule",      "sched_fin",    "0.470", "exp",   "on (q / 700 Pa)"),
-    ("Roll damper",       "roll_gain",    "0.300", "rad/s", ""),
+    ("TVC bandwidth",     "wn",           _G["wn"], "rad/s", "motor lit"),
+    ("TVC damping",       "zeta",         _G["zeta"], "-",     ""),
+    ("TVC schedule",      "sched_tvc",    _G["sched_tvc"], "exp",   "on (T / 100 N)"),
+    ("Fin bandwidth",     "wn_fin",       _G["wn_fin"], "rad/s", "motor unlit"),
+    ("Fin damping",       "zeta_fin",     _G["zeta_fin"], "-",     ""),
+    ("Fin schedule",      "sched_fin",    _G["sched_fin"], "exp",   "on (q / 700 Pa)"),
+    ("Roll damper",       "roll_gain",    _G["roll_gain"], "rad/s", ""),
     ("Tilt cone at pad",  "tilt_min",     "1.5",   "deg",   "keep it WELL under the tilt gate"),
     ("Tilt cone slope",   "tilt_slope",   "1.5",   "deg/m", "how fast the cone opens with altitude"),
     ("Tilt cone cap",     "tilt_cap",     "20",    "deg",   "the widest it ever gets"),
@@ -222,7 +231,8 @@ GROUPS = [
 
 # (key, label, kind, default, values)
 CHOICES = [
-    ("motor",       "Landing motor",            "enum", "long", ["long", "short"]),
+    ("motor",       "Landing motor",            "enum", landsim.DEFAULT_MOTOR,
+     sorted(landsim.MOTOR_TABLES)),
     ("fins",        "Fins active",              "bool", True, None),
     ("fin_brake",   "Airbrake",                 "enum", "auto", ["auto", "always", "off"]),
     ("fin_aero",    "Fin aerodynamics",         "enum", "cfd", ["cfd", "analytic"]),
@@ -307,7 +317,7 @@ class Values:
 
 
 def motor_from(v: Values) -> Motor:
-    return Motor(str(v.c["motor"]), propellant_mass=v.num("propellant", 0.277),
+    return Motor(str(v.c["motor"]), propellant_mass=v.num("propellant", landsim.PROPELLANT_MASS),
                  thrust_multiplier=v.num("thrust_mult", 1.0))
 
 

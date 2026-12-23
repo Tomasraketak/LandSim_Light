@@ -146,7 +146,7 @@ class App:
 
         self.vars: dict[str, tk.StringVar] = {
             key: tk.StringVar(value=default) for _, key, default, _, _ in ALL_FIELDS}
-        self.motor_var = tk.StringVar(value="long")
+        self.motor_var = tk.StringVar(value=landsim.DEFAULT_MOTOR)
         self.motor_info = tk.StringVar(value="")
         self.fin_on = tk.BooleanVar(value=True)
         self.fin_brake = tk.StringVar(value="auto")
@@ -266,8 +266,10 @@ class App:
         mot.pack(fill="x", pady=(4, 0))
         row = ttk.Frame(mot)
         row.pack(fill="x", pady=(0, 4))
-        for key, text in (("long", "long  (120 N peak, 2.61 s, 222 Ns)"),
-                          ("short", "short  (269 N peak, 1.55 s, 259 Ns)")):
+        for key in sorted(MOTOR_TABLES):
+            m = Motor(key)
+            text = (f"{key}  ({m.peak_thrust:.0f} N peak, {m.burn_time:.2f} s, "
+                    f"{m.total_impulse:.0f} Ns)")
             ttk.Radiobutton(row, text=text, value=key, variable=self.motor_var,
                             command=self.show_motor).pack(side="left", padx=(8, 18))
         ttk.Label(mot, textvariable=self.motor_info, foreground="#777").pack(
@@ -491,7 +493,7 @@ class App:
                       MOTOR_FIELDS, FIN_FIELDS):
             for _label, key, default, _u, _h in group:
                 self.vars[key].set(default)
-        self.motor_var.set("long")
+        self.motor_var.set(landsim.DEFAULT_MOTOR)
         self.fin_on.set(True)
         self.fin_brake.set("auto")
         self.fin_drift.set(False)
@@ -534,7 +536,7 @@ class App:
         extra = (extra or 0.0) / 1000.0
 
         mass = rock.mass + extra - spent
-        if mass <= self.num("propellant", 0.277):
+        if mass <= self.num("propellant", landsim.PROPELLANT_MASS):
             messagebox.showerror("Import failed",
                                  f"the imported mass comes out at {mass:.3f} kg, "
                                  f"which is not more than the landing propellant")
@@ -585,7 +587,7 @@ class App:
     def show_motor(self):
         try:
             m = Motor(self.motor_var.get(),
-                      propellant_mass=self.num("propellant", 0.277),
+                      propellant_mass=self.num("propellant", landsim.PROPELLANT_MASS),
                       thrust_multiplier=self.num("thrust_mult", 1.0))
         except (ValueError, KeyError):
             self.motor_info.set("")

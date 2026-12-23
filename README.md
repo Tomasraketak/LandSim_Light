@@ -1983,6 +1983,23 @@ returns the top edge of the band). `python -m pytest test_landsim_export.py` che
 that `band.json` for the default rocket agrees with `find_ignition` to within 1 m
 (it is within 0.1 m), and that every vehicle number reaches the model.
 
+## A new nominal thrust curve
+
+```
+python motor_curve.py check   new.csv                     # read it, change nothing
+python motor_curve.py install new.csv --propellant 0.281  # .csv .txt .eng .rse .json
+python tvc_sim.py --tune                                  # refit the gains for it
+python motor_curve.py show | remove
+```
+
+`install` trims the curve to the thrust onset, thins it to at most 32 points without
+changing its total impulse and writes `motors/nominal.json`. While that file exists it is
+the landing motor of **every** tool here - campaigns, GUI, `landsim_api.py`,
+`landsim_export.py` - and of the flight tables Daidalos_Landing_Rocket_Code generates
+(`tools/update_motor.py` there does the rocket's side in one command). Commit it.
+
+If the new motor weighs differently, change the gross mass too.
+
 ## Importing a rocket from OpenRocket
 
 `orkimport.py` reads an `.ork` file and fills the vehicle page in: **Import an
