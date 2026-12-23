@@ -93,7 +93,7 @@ ACTUATOR_FIELDS = [
 
 MOTOR_FIELDS = [
     ("Thrust multiplier", "thrust_mult",  "1.0",   "x",     "scales the whole table"),
-    ("D9 boosters",       "boosters",     "1",     "-",     "carried; the rule decides"),
+    ("D9 boosters",       "boosters",     "0",     "-",     "0 = none (Daidalos flies without)"),
     ("D9 cant",           "b_cant",       "15",    "deg",   "aimed through the CG"),
     ("D9 mount azimuth",  "b_azim",       "0",     "deg",   "body-fixed"),
     ("D9 window (1-D)",   "booster_window", "",    "s",     "empty = burn + 4 s"),

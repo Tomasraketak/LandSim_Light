@@ -61,7 +61,40 @@ def small_band(vehicle, n=2, **kw):
 
 
 class DefaultRocket(unittest.TestCase):
-    """band.json for the default rocket, written through the command line."""
+    """The default rocket is Daidalos, which flies without a D9."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = ex.config_from_vehicle({})
+        cls.hmin, cls.hmax = (np.array(x) for x in ex.compute_band(cls.cfg, n=32))
+        cls.v = 4.0 + 2.0 * np.arange(32)
+
+    def test_carries_no_booster(self):
+        self.assertEqual(self.cfg.n_boosters, 0)
+        self.assertEqual(tvc_sim.TvcConfig().n_boosters, 0)
+
+    def test_band_ends_where_the_motor_runs_out(self):
+        """No ignition altitude lands a fall much faster than 56 m/s."""
+        ok = self.hmax > 0.0
+        self.assertTrue(np.all(ok[self.v <= 54.0]))
+        self.assertFalse(np.any(ok[self.v >= 60.0]))
+        self.assertTrue(np.all(self.hmax[ok] > self.hmin[ok]))
+        self.assertTrue(np.all(np.diff(self.hmin[ok]) > 0.0))
+
+    def test_band_matches_find_ignition_within_1_m(self):
+        for h0, vx0 in ENTRY_STATES:
+            h_min, h_max, no_band = planner_band(self.cfg, h0, vx0)
+            if (h0, vx0) == (180.0, 7.0):       # the corner the main motor alone cannot close
+                self.assertEqual(no_band, 1.0)
+                continue
+            self.assertEqual(no_band, 0.0)
+            for edge, ref in ((self.hmin, h_min), (self.hmax, h_max)):
+                got = float(np.interp(speed_at(self.cfg, h0, vx0, ref), self.v, edge))
+                self.assertLess(abs(got - ref), 1.0, f"{h0:g} m / {vx0:+g} m/s")
+
+
+class RocketWithD9(unittest.TestCase):
+    """band.json for a rocket carrying one D9, written through the command line."""
 
     @classmethod
     def setUpClass(cls):
@@ -69,12 +102,12 @@ class DefaultRocket(unittest.TestCase):
         cls.out = os.path.join(cls.tmp.name, "band.json")
         cls.veh = os.path.join(cls.tmp.name, "vehicle.json")
         with open(cls.veh, "w") as fh:
-            json.dump({}, fh)
+            json.dump({"n_boosters": 1}, fh)
         rc = ex.main(["--vehicle", cls.veh, "--out", cls.out, "--quiet"])
         assert rc == 0
         with open(cls.out) as fh:
             cls.band = json.load(fh)
-        cls.cfg = ex.config_from_vehicle({})
+        cls.cfg = ex.config_from_vehicle({"n_boosters": 1})
         cls.v = cls.band["vz0"] + cls.band["dvz"] * np.arange(cls.band["n"])
 
     @classmethod
@@ -86,7 +119,7 @@ class DefaultRocket(unittest.TestCase):
         b = self.band
         for h0, vx0 in ENTRY_STATES:
             h_min, h_max, no_band = planner_band(self.cfg, h0, vx0)
-            self.assertEqual(no_band, 0.0, "default rocket must have a band")
+            self.assertEqual(no_band, 0.0, "a rocket with a D9 must have a band")
             for edge, ref in (("hmin", h_min), ("hmax", h_max)):
                 v = speed_at(self.cfg, h0, vx0, ref)
                 self.assertTrue(self.v[0] <= v <= self.v[-1],
@@ -137,7 +170,7 @@ class DefaultRocket(unittest.TestCase):
 
     def test_motor_table_round_trips_as_a_motor_curve(self):
         with_table = ex.build_document(self.cfg, n=3, with_motor_table=True, workers=1)
-        again = ex.config_from_vehicle({"motor_curve": with_table["motor_table"]})
+        again = ex.config_from_vehicle({"motor_curve": with_table["motor_table"], "n_boosters": 1})
         self.assertEqual(ex.compute_band(again, n=3, workers=1),
                          (with_table["hmin"], with_table["hmax"]))
 
