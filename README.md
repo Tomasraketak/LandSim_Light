@@ -131,7 +131,7 @@ the motor, the throttle clamp and the D9 booster are this project's.
   the CG - steering, the only roll authority on the vehicle, and airbrakes. See the
   section below.
 * **Two TVC channels**: +/-5 deg of nozzle, servo 500 deg/s and 2000 deg/s^2
-  through the real linkages (1.72:1 outer ring, 1.86:1 motor; `TVC_LINK`), 0.15 deg quantisation, on a 0.70 m arm.
+  through the real linkages (X 1.86:1 motor, Y 1.72:1 outer ring; `TVC_LINK`), 0.15 deg quantisation, on a 0.70 m arm.
 * **Aerodynamics**: axial force; the BODY's slender-body normal force acting at the
   leading (motor) end, 0.60 m ahead of the CG, where it destabilises; the viscous
   crossflow (Jorgensen) that dominates broadside; transverse aero damping; and the fins

@@ -101,8 +101,8 @@ C_N_ALPHA = 2.0           # slender-body normal-force slope
 # Actuators
 TVC_SERVO_MAX = 10.0      # servo command limit [deg]
 TVC_RATIO = 2.0           # servo deg per nozzle deg -> +/-5 deg of nozzle
-TVC_LINK = (26.0 / 15.1, 95.0 / 51.0)   # real servo deg per nozzle deg: outer ring, motor on
-#   the ring. Daidalos_Landing_Rocket_Code common/ariadna_linkage.h inverts the exact
+TVC_LINK = (95.0 / 51.0, 26.0 / 15.1)   # real servo deg per nozzle deg: X = motor on the ring,
+#   Y = outer ring. Daidalos_Landing_Rocket_Code common/ariadna_linkage.h inverts the exact
 #   four-bar geometry on board, so the nozzle goes where it is told and only the
 #   servo's speed and acceleration arrive through these (TVC_RATIO stays the unit
 #   of the servo command between the guidance and the servo code).
