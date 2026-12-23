@@ -111,7 +111,7 @@ MOTOR_FIELDS = [
 FIN_FIELDS = [
     ("Fin count",         "fin_count",    "4",     "-",     ""),
     ("Max deflection",    "fin_deflect",  "15",    "deg +/-", ""),
-    ("Travel time",       "fin_travel",   "0.05",  "s",     "end stop to end stop "
+    ("Travel time",       "fin_travel",   "0.1",  "s",     "end stop to end stop "
                                                     "(BMS-117WV+ derated)"),
     ("Arm from CG",       "fin_arm",      "0.50",  "m",     "aft"),
     ("Root chord",        "fin_root",     "120",   "mm",    ""),

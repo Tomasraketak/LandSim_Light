@@ -127,11 +127,11 @@ the motor, the throttle clamp and the D9 booster are this project's.
   able to stop it. Attitude is carried as two body-fixed unit vectors - the thrust axis
   `b` and a transverse reference `g` that marks the roll orientation - never as Euler
   angles, because the two servos are bolted to the airframe and their axes roll with it.
-* **Fin control**: four all-moving NACA 0012 fins (lift and drag from CFD), +/-15 deg in 50 ms, 0.50 m aft of
+* **Fin control**: four all-moving NACA 0012 fins (lift and drag from CFD), +/-15 deg in 100 ms, 0.50 m aft of
   the CG - steering, the only roll authority on the vehicle, and airbrakes. See the
   section below.
-* **Two TVC channels**: +/-10 deg servo through a 2:1 linkage -> +/-5 deg of nozzle,
-  500 deg/s, 2000 deg/s^2, 0.15 deg quantisation, on a 0.70 m arm.
+* **Two TVC channels**: +/-5 deg of nozzle, servo 500 deg/s and 2000 deg/s^2
+  through the real linkages (X 1.86:1 motor, Y 1.72:1 outer ring; `TVC_LINK`), 0.15 deg quantisation, on a 0.70 m arm.
 * **Aerodynamics**: axial force; the BODY's slender-body normal force acting at the
   leading (motor) end, 0.60 m ahead of the CG, where it destabilises; the viscous
   crossflow (Jorgensen) that dominates broadside; transverse aero damping; and the fins
@@ -475,6 +475,12 @@ at 100 %. The tuner's cost normalises each gate by its own limit, so tightening 
 automatically buys that channel more attention.
 
 ### The fin servo: a BMS-117WV+, and why it changes nothing
+
+> **Update, December 2026.** The servo is not 1:1: it drives the fin through a 1.90:1
+> four-bar linkage (12.1 / 31.8 / 23.0 mm), so end stop to end stop is 59 deg of shaft,
+> 0.06 s unloaded, and the model now uses **0.10 s**. The table below, where 0.09 s
+> and 0.05 s land the same, is why nothing else moved. The geometry and the equation are in
+> `docs/KINEMATIKA_SERV.md` of Daidalos_Landing_Rocket_Code.
 
 Each fin is driven by a **Blue Bird BMS-117WV+**: a coreless micro servo quoted at
 **0.06 s/60 deg at 7.4 V** (0.05 s at 8.4 V) and 5.5-7.1 kg.cm, no load. Driven 1:1,

@@ -101,6 +101,11 @@ C_N_ALPHA = 2.0           # slender-body normal-force slope
 # Actuators
 TVC_SERVO_MAX = 10.0      # servo command limit [deg]
 TVC_RATIO = 2.0           # servo deg per nozzle deg -> +/-5 deg of nozzle
+TVC_LINK = (95.0 / 51.0, 26.0 / 15.1)   # real servo deg per nozzle deg: X = motor on the ring,
+#   Y = outer ring. Daidalos_Landing_Rocket_Code common/ariadna_linkage.h inverts the exact
+#   four-bar geometry on board, so the nozzle goes where it is told and only the
+#   servo's speed and acceleration arrive through these (TVC_RATIO stays the unit
+#   of the servo command between the guidance and the servo code).
 TVC_MAX_SPEED = 500.0     # deg/s at the servo shaft
 TVC_MAX_ACCEL = 2000.0    # deg/s^2
 SERVO_QUANT = 0.15        # servo command quantisation [deg]
@@ -142,10 +147,11 @@ FIN_SPAN = 0.070          # m, exposed semi-span (the "height" on the drawing)
 FIN_ARM = 0.50            # m, CG -> fin quarter-chord, aft
 FIN_MAX_DEFLECT = 15.0    # deg
 # Blue Bird BMS-117WV+ on each fin: 0.06 s/60 deg at 7.4 V (0.05 s at 8.4 V),
-# no load. Driven 1:1, the +/-15 deg of travel is 30 deg, so end stop to end stop
-# is 0.03 s unloaded; 0.05 s is that with a generous derate for hinge moment,
-# linkage slop and the fact that the quoted figure is measured unloaded.
-FIN_TRAVEL_TIME = 0.05    # s to go from one end stop to the other (2 x max)
+# no load. Driven through a 1.90:1 four-bar linkage (servo arm 12.1, link 31.8, fin
+# arm 23.0 mm), the +/-15 deg of fin is 59 deg of servo, so end stop to end stop is
+# 0.06 s unloaded; 0.10 s is that with the same generous derate as before for hinge
+# moment, slop and the unloaded figure. (Until December 2026: 1:1 and 0.05 s.)
+FIN_TRAVEL_TIME = 0.10    # s to go from one end stop to the other (2 x max)
 FIN_CD0 = 0.012           # NACA 0012 profile drag at this Reynolds number
 FIN_ALPHA_STALL = 22.0    # deg. NOT measured - the CFD stops at 10 deg. 14 deg is
                           # the 2-D stall of a NACA 0012; a fin of aspect ratio
@@ -2281,13 +2287,16 @@ def fly(seed, h_start, vx0, vz0, m_gross, cd, cd_burn, wn, zeta, wn_fin, zeta_fi
         sr1_old, sr2_old = sr1, sr2
         e_s = act1 - srv1
         d_s = 1.0 if e_s > 0.0 else (-1.0 if e_s < 0.0 else 0.0)
-        v_t = d_s * min(srv_speed, math.sqrt(2.0 * srv_accel * abs(e_s)))
-        dv_max = srv_accel * DT_PHYS
+        lk = srv_ratio / TVC_LINK[0]             # this axis' linkage
+        v_t = d_s * min(srv_speed * lk, math.sqrt(2.0 * srv_accel * lk * abs(e_s)))
+        dv_max = srv_accel * lk * DT_PHYS
         sr1 += clampf(v_t - sr1, -dv_max, dv_max)
         srv1 += sr1 * DT_PHYS
         e_s = act2 - srv2
         d_s = 1.0 if e_s > 0.0 else (-1.0 if e_s < 0.0 else 0.0)
-        v_t = d_s * min(srv_speed, math.sqrt(2.0 * srv_accel * abs(e_s)))
+        lk = srv_ratio / TVC_LINK[1]
+        v_t = d_s * min(srv_speed * lk, math.sqrt(2.0 * srv_accel * lk * abs(e_s)))
+        dv_max = srv_accel * lk * DT_PHYS
         sr2 += clampf(v_t - sr2, -dv_max, dv_max)
         srv2 += sr2 * DT_PHYS
         srv1 = clampf(srv1, -srv_max, srv_max)
