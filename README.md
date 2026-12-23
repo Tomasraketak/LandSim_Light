@@ -4,7 +4,7 @@
 
 ```bat
 :: install (once)
-git clone https://github.com/Tomasraketak/LandSim_Light.git
+git clone -b main https://github.com/Tomasraketak/LandSim_Light.git
 cd LandSim_Light
 python -m pip install -r requirements.txt
 
@@ -43,7 +43,7 @@ a solid motor that can only be throttled by thrust-spoiler flaps.
 
 ## Model
 
-* Rocket: 3.2 kg gross (277 g propellant), 105 mm diameter, Cd = 0.35, ISA sea-level air.
+* Rocket: 2.85 kg gross (277 g propellant), 105 mm diameter, Cd = 0.35, ISA sea-level air.
 * Motor: thrust curve reconstructed from the fraction-of-peak / rise-time / decay-time
   table by linear interpolation between the tabulated points
   (burn ≈ 2.61 s, peak 120.4 N, total impulse ≈ 222 Ns).
@@ -77,6 +77,10 @@ lowest and the highest such altitude together with the throttle / thrust profile
   altitudes and the resulting time window for the ignition command.
 
 ## Klima D9 boosters (third mode)
+
+> **Daidalos flies without a D9 and since December 2026 every default is 0 boosters** (GUI,
+> API and command line). Results below that carry one were run with `--boosters 1` and do
+> not describe the vehicle; the numbers that do are in *Main motor alone (no D9)*.
 
 On top of the throttled main motor the rocket may carry up to N **Klima D9**
 boosters (curve from the manufacturer's RockSim file: 25 N peak, 2.242 s, 19.96 Ns,
@@ -342,7 +346,7 @@ the same 16200 flights. The roll gate at touchdown was never the problem - the d
 wins once the brake stows at ignition - but a vehicle cartwheeling its roll axis at
 170 deg/s into the burn is not one to fly.
 
-The 14 deg stall is still an assumption - the CFD stops at 10 deg. If a 15 and a
+(Measured with the 14 deg stall of that audit; the default is 22 deg now.) The stall is still an assumption - the CFD stops at 10 deg. If a 15 and a
 20 deg case show the real fin stalling later (likely for an aspect ratio this low),
 `FIN_ALPHA_STALL` moves up and the brake gets its full travel back automatically.
 
@@ -1244,7 +1248,7 @@ schedule: p95 |vh| 0.35 -> 0.30 m/s, p95 tilt 2.3 -> 1.95 deg on seeds it never 
 ### Main motor alone (no D9)
 
 The vehicle is now expected to fly WITHOUT the booster, so this is the number that
-matters: `python3 tvc_sim.py --boosters 0 --delay-pad 0.3`
+matters: `python3 tvc_sim.py --delay-pad 0.3`
 
 | 16200 flights, no booster | success |
 |---|---|
@@ -1272,6 +1276,8 @@ igniter - or hardware: velocity and attitude estimates are still worth ~2 points
 each (`--vel-sig 0`, `--att-sig 0`).
 
 ## Results (16200 flights, 135 entry states x 120)
+
+> Run with one D9 on board (`--boosters 1`), which Daidalos does not fly.
 
 ![Landing success across the entry envelope](figures/fig1_success_envelope.png)
 
@@ -1871,7 +1877,7 @@ python3 tvc_sim.py --runs 10 --h-step 20 --vx-step 3.5   # quick look
 python3 tvc_sim.py --tune                # fit the gains first, then fly them
 python3 tvc_sim.py --no-gains            # ignore tvc_gains.json, use the defaults
 python3 tvc_sim.py --motor short         # the 269 N / 1.55 s motor
-python3 tvc_sim.py --boosters 0          # without the D9
+python3 tvc_sim.py --boosters 1          # with one D9 (not the Daidalos vehicle)
 python3 tvc_sim.py --no-fins             # gimbal only, roll uncontrolled
 python3 tvc_sim.py --fin-deflect 20 --fin-travel 0.05 --fin-brake always
 python3 tvc_sim.py --save run.npz        # ... and redraw later with --load run.npz

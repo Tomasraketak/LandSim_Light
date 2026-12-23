@@ -17,7 +17,7 @@ What is modelled
   transverse reference `g`) and never as Euler angles.
 * **The throttle clamp** of the 1-D model: 10-100 % of axial thrust, the diverted
   part wasted, burn duration fixed.
-* **One optional Klima D9 booster**, non-throttleable and single-shot, lit by an
+* **One optional Klima D9 booster** (default: none - Daidalos flies without it), non-throttleable and single-shot, lit by an
   on-board rule when the main motor alone cannot close the landing.
 * **Dispersions**: ignition delay U(0, 300 ms), instantaneous thrust scatter of up
   to +/-15 % correlated over a 700 ms window, roll rate U(0, 90) deg/s either way,
@@ -2697,7 +2697,7 @@ class TvcConfig:
     throttle_accel: float = THROTTLE_ACCEL
     k_min: float = K_MIN                  # clamp range
     k_max: float = K_MAX
-    n_boosters: int = 1
+    n_boosters: int = 0                   # Daidalos flies without a D9
     use_booster_rule: bool = True
     booster_cant: float = D9_CANT
     booster_azimuth: float = D9_AZIMUTH
@@ -4151,7 +4151,7 @@ def main():
                     help="minimum clamp setting (0.1 = flaps block 90 %%)")
     ap.add_argument("--k-max", type=float, default=K_MAX)
     ap.add_argument("--thrust-mult", type=float, default=1.0)
-    ap.add_argument("--boosters", type=int, default=1)
+    ap.add_argument("--boosters", type=int, default=0)
     ap.add_argument("--ign-delay", type=float, default=IGN_DELAY_MAX,
                     help="igniter delay is U(0, this) [s]")
     ap.add_argument("--delay-pad", type=float, default=None,
