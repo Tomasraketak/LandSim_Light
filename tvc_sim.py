@@ -54,6 +54,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+import landing_legs
 import landsim
 from landsim import Motor, Booster
 
@@ -344,10 +345,12 @@ T_SCHED_REF = 100.0       # N of real, post-clamp thrust the TVC bandwidth refer
 Q_SCHED_REF = 700.0       # Pa of dynamic pressure the fin bandwidth refers to
 SCHED_LO, SCHED_HI = 0.35, 2.0   # clamp on either schedule factor
 
-# Touchdown gates (the reference's five, read on magnitudes)
-# Touchdown gates. These are the LANDING LEG's problem, not the controller's, so
-# they are inputs: what the structure will survive vertically, how much sideways
-# scrape the feet tolerate, and how far off vertical it can be before it tips over.
+# What counts as a landing. This is the LANDING LEG's problem, not the controller's.
+# The default asks landing_legs.py: at this vertical speed, horizontal speed, tilt and
+# rate TOGETHER, does nothing on the rocket break in at least LEG_SURVIVAL % of the
+# simulated touchdowns? With LEG_SURVIVAL = 0 the four fixed limits below decide
+# instead, each on its own; the tuner also uses them as the scale of its margins.
+LEG_SURVIVAL = landing_legs.SURVIVAL_DEFAULT   # %
 GATE_VZ = 4.00            # m/s, vertical
 GATE_VH = 0.50            # m/s, horizontal - a scrape tips a lander over
 GATE_TILT = 4.0           # deg, off vertical
@@ -2728,7 +2731,8 @@ class TvcConfig:
     alt_pad: float = ALT_PAD             # m the guidance assumes it may be LOWER
                                          # than the altimeter says, until the lidar
                                          # settles it; 0 = trust the altimeter
-    # touchdown gates - see the constants above
+    # touchdown criterion - see the constants above
+    leg_survival: float = LEG_SURVIVAL    # %; 0 = the fixed gates below decide
     gate_vz: float = GATE_VZ
     gate_vh: float = GATE_VH
     gate_tilt: float = GATE_TILT
@@ -3016,13 +3020,29 @@ def plan_ignition(cfg: TvcConfig, h0: float, vx0: float) -> float:
     return float(h_cmd)
 
 
+def touchdown_criterion(args):
+    """The TvcConfig fields behind --leg-survival and --gate-*. Typing a fixed gate
+    means wanting it, so it switches the leg model off unless that was asked for too."""
+    typed = {k: v for k, v in (("gate_vz", args.gate_vz), ("gate_vh", args.gate_vh),
+                               ("gate_tilt", args.gate_tilt),
+                               ("gate_omega", args.gate_rate)) if v is not None}
+    legs = args.leg_survival
+    if legs is None:
+        legs = 0.0 if typed else LEG_SURVIVAL
+    return {"leg_survival": legs, **typed}
+
+
 def score_flight(cfg: TvcConfig, out):
-    """Set the pass/fail flag from THIS configuration's gates.
+    """Set the pass/fail flag from THIS configuration's touchdown criterion.
 
     The compiled kernel reports what the vehicle did; whether that counts as a
     landing is a property of the landing gear, so it is decided out here where it can
     be changed without recompiling anything.
     """
+    if cfg.leg_survival > 0.0:
+        p = landing_legs.survival(out[1], out[2], out[3], out[4])
+        out[0] = 1.0 if p >= cfg.leg_survival / 100.0 else 0.0
+        return out
     out[0] = 1.0 if (out[1] < cfg.gate_vz and out[2] < cfg.gate_vh
                      and out[3] < cfg.gate_tilt and out[4] < cfg.gate_omega) else 0.0
     return out
@@ -3187,9 +3207,18 @@ def wilson(k, n, z=1.96):
 
 
 def cfg_gates(camp):
-    """(vz, vh, tilt, omega) for this campaign - falls back to the defaults for a
-    campaign saved before the gates were configurable."""
+    """(vz, vh, tilt, omega) limits for this campaign, each on its own.
+
+    With the leg model these are the largest values that can pass at all; a flight is
+    scored on all four together, so staying inside each of them is not enough.
+    Falls back to the defaults for a campaign saved before the gates were configurable."""
     cfg = camp.get("cfg")
+    if getattr(cfg, "leg_survival", 0.0) > 0.0:
+        return landing_legs.axis_limits(cfg.leg_survival / 100.0)
+    return fixed_gates(cfg)
+
+
+def fixed_gates(cfg):
     return (getattr(cfg, "gate_vz", GATE_VZ), getattr(cfg, "gate_vh", GATE_VH),
             getattr(cfg, "gate_tilt", GATE_TILT),
             getattr(cfg, "gate_omega", GATE_OMEGA))
@@ -3209,6 +3238,9 @@ def summarise(camp):
         "grid": grid,
         "by_h": out[:, :, :, 0].mean(axis=(1, 2)) * 100.0,
         "by_vx": out[:, :, :, 0].mean(axis=(0, 2)) * 100.0,
+        # the chance that nothing breaks, averaged over every flight
+        "leg_ok": float(np.mean(landing_legs.survival(
+            flat[:, 1], flat[:, 2], flat[:, 3], flat[:, 4])) * 100.0),
         "gate_vz": (flat[:, 1] < g_vz).mean() * 100.0,
         "gate_vh": (flat[:, 2] < g_vh).mean() * 100.0,
         "gate_tilt": (flat[:, 3] < g_tilt).mean() * 100.0,
@@ -3279,7 +3311,7 @@ def gain_cost(camp):
     """Lower is better. Miss fraction plus a bounded margin penalty."""
     flat = summarise(camp)["flat"]
     miss = 1.0 - flat[:, 0].mean()
-    g_vz, g_vh, g_tilt, g_om = cfg_gates(camp)
+    g_vz, g_vh, g_tilt, g_om = fixed_gates(camp.get("cfg"))
     pen = (np.minimum(flat[:, 1] / g_vz, 3.0) ** 2 * 0.5
            + np.minimum(flat[:, 2] / g_vh, 3.0) ** 2
            + np.minimum(flat[:, 3] / g_tilt, 3.0) ** 2
@@ -3538,7 +3570,7 @@ def draw_figure(name, fig, camp, single=None):
                "horizontal entry speed vx [m/s]", "release altitude [m]")
         ax.grid(False)
         cb = fig.colorbar(im, ax=ax, pad=0.02)
-        cb.set_label("flights inside every gate [%]", color=INK2, fontsize=9)
+        cb.set_label("flights that land [%]", color=INK2, fontsize=9)
         cb.ax.tick_params(colors=INK2, labelsize=8)
 
     elif name == "dispersion":
@@ -3560,7 +3592,7 @@ def draw_figure(name, fig, camp, single=None):
         ax.scatter(flat[ok, 3], flat[ok, 4], s=14, c=GOOD, alpha=0.75, linewidths=0)
         ax.axvline(g_tilt, color=INK2, lw=1.2, ls="--")
         ax.axhline(g_om, color=INK2, lw=1.2, ls="--")
-        _style(ax, "Attitude at touchdown  (dashed = gates)",
+        _style(ax, "Attitude at touchdown  (dashed = the most that can pass)",
                "tilt from vertical [deg]", "transverse rate [deg/s]")
 
     elif name == "single flight":
@@ -3647,8 +3679,8 @@ def draw_figure(name, fig, camp, single=None):
     elif name == "gates":
         axes = fig.subplots(1, 2)
         ax = axes[0]
-        names = [f"|v_z| < {g_vz:g}", f"|v_h| < {g_vh:g}", f"tilt < {g_tilt:g}",
-                 f"rate < {g_om:g}", "ALL"]
+        names = [f"|v_z| < {g_vz:.3g}", f"|v_h| < {g_vh:.3g}", f"tilt < {g_tilt:.3g}",
+                 f"rate < {g_om:.3g}", "ALL"]
         vals = [s["gate_vz"], s["gate_vh"], s["gate_tilt"], s["gate_om"], s["success"]]
         ax.barh(range(len(names)), vals, color=[SERIES[0]] * 4 + [SERIES[1]],
                 height=0.6)
@@ -3735,6 +3767,8 @@ def load_campaign(path, cfg: "TvcConfig" = None):
         cfg = eval(str(d["cfg"][0]),                      # noqa: S307 - our own repr
                    {"TvcConfig": TvcConfig, "Motor": Motor, "Booster": Booster,
                     "Fins": Fins})
+        if "leg_survival=" not in str(d["cfg"][0]):       # flown under the fixed gates
+            cfg.leg_survival = 0.0
     return {"out": d["out"], "h_grid": d["h_grid"], "vx_grid": d["vx_grid"],
             "seeds": d["seeds"], "cfg": cfg}
 
@@ -3830,25 +3864,32 @@ def print_report(camp):
     print()
     n_all = camp["out"][:, :, :, 0].size
     lo, hi = wilson(s["success"] / 100.0 * n_all, n_all)
-    print(f"  SUCCESS (all five gates)   : {s['success']:5.1f} %"
+    legs = cfg.leg_survival > 0.0
+    crit = f"legs hold >= {cfg.leg_survival:g} %" if legs else "all five gates"
+    print(f"  SUCCESS {'(' + crit + ')':<19}: {s['success']:5.1f} %"
           f"   [95 % interval {lo:.1f} - {hi:.1f} on {n_all} flights]")
     g_vz, g_vh, g_tilt, g_om = cfg_gates(camp)
-    print(f"    |v_z| < {g_vz:g} m/s              : {s['gate_vz']:5.1f} %"
+    if legs:
+        print(f"    a landing = nothing breaks in >= {cfg.leg_survival:g} % of simulated"
+              f" touchdowns like it\n    chance that nothing breaks, mean of all flights:"
+              f" {s['leg_ok']:.1f} %\n    the most each axis can be at all (together they"
+              f" are tighter):")
+    print(f"    |v_z| < {g_vz:.3g} m/s              : {s['gate_vz']:5.1f} %"
           f"   p95 {s['p95_vz']:6.2f} m/s")
-    print(f"    |v_h| < {g_vh:g} m/s           : {s['gate_vh']:5.1f} %"
+    print(f"    |v_h| < {g_vh:.3g} m/s           : {s['gate_vh']:5.1f} %"
           f"   p95 {s['p95_vh']:6.2f} m/s")
-    print(f"    tilt  < {g_tilt:g} deg             : {s['gate_tilt']:5.1f} %"
+    print(f"    tilt  < {g_tilt:.3g} deg             : {s['gate_tilt']:5.1f} %"
           f"   p95 {s['p95_tilt']:6.2f} deg")
-    print(f"    rate  < {g_om:g} deg/s           : {s['gate_om']:5.1f} %"
+    print(f"    rate  < {g_om:.3g} deg/s           : {s['gate_om']:5.1f} %"
           f"   p95 {s['p95_om']:6.2f} deg/s")
     print()
     print(f"  ... and over the {s['n_surv']} flights that survived the VERTICAL gate,"
           f" i.e. where\n      the horizontal and attitude corrections actually ran"
           f" to touchdown:")
-    print(f"    |v_h| < {g_vh:g} m/s           : {s['gate_vh_c']:5.1f} %"
+    print(f"    |v_h| < {g_vh:.3g} m/s           : {s['gate_vh_c']:5.1f} %"
           f"   p95 {s['p95_vh_c']:6.2f} m/s")
-    print(f"    tilt  < {g_tilt:g} deg             : {s['gate_tilt_c']:5.1f} %")
-    print(f"    rate  < {g_om:g} deg/s           : {s['gate_om_c']:5.1f} %")
+    print(f"    tilt  < {g_tilt:.3g} deg             : {s['gate_tilt_c']:5.1f} %")
+    print(f"    rate  < {g_om:.3g} deg/s           : {s['gate_om_c']:5.1f} %")
     print()
     print(f"  D9 lit in                  : {s['boost_rate']:5.1f} % of flights")
     print(f"  burnout before touchdown   : {s['burnout_rate']:5.1f} %")
@@ -4197,14 +4238,19 @@ def main():
     ap.add_argument("--perfect", action="store_true",
                     help="switch every environment / sensor / hardware imperfection "
                          "off (still air, true state, perfect nozzle)")
-    ap.add_argument("--gate-vz", type=float, default=GATE_VZ,
-                    help="vertical touchdown limit [m/s]")
-    ap.add_argument("--gate-vh", type=float, default=GATE_VH,
-                    help="horizontal touchdown limit [m/s]")
-    ap.add_argument("--gate-tilt", type=float, default=GATE_TILT,
-                    help="tilt limit at touchdown [deg]")
-    ap.add_argument("--gate-rate", type=float, default=GATE_OMEGA,
-                    help="transverse rate limit at touchdown [deg/s]")
+    ap.add_argument("--leg-survival", type=float, default=None,
+                    help="a landing = nothing breaks in at least this %% of simulated "
+                         f"touchdowns (default {LEG_SURVIVAL:g}; 0 = use the fixed "
+                         "--gate-* limits, which giving any of them also does)")
+    ap.add_argument("--gate-vz", type=float, default=None,
+                    help=f"vertical touchdown limit [m/s] (default {GATE_VZ:g})")
+    ap.add_argument("--gate-vh", type=float, default=None,
+                    help=f"horizontal touchdown limit [m/s] (default {GATE_VH:g})")
+    ap.add_argument("--gate-tilt", type=float, default=None,
+                    help=f"tilt limit at touchdown [deg] (default {GATE_TILT:g})")
+    ap.add_argument("--gate-rate", type=float, default=None,
+                    help="transverse rate limit at touchdown [deg/s] "
+                         f"(default {GATE_OMEGA:g})")
     ap.add_argument("--tilt-min", type=float, default=TILT_MIN,
                     help="guidance tilt cone at the pad [deg] - keep it well under "
                          "the tilt gate")
@@ -4302,8 +4348,7 @@ def main():
                     lidar_acq=args.lidar_acq, alt_bias_max=args.alt_bias,
                     lidar_blend=args.lidar_blend, alt_pad=args.alt_pad,
                     roll_max=args.roll_max,
-                    gate_vz=args.gate_vz, gate_vh=args.gate_vh,
-                    gate_tilt=args.gate_tilt, gate_omega=args.gate_rate,
+                    **touchdown_criterion(args),
                     tilt_min=args.tilt_min, tilt_slope=args.tilt_slope,
                     tilt_cap=args.tilt_cap,
                     wn=args.wn, zeta=args.zeta,

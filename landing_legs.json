@@ -1,0 +1,59 @@
+{
+ "what": "Log-odds that something breaks at touchdown: intercept + linear.u + u.quadratic.u with u = value / upper end of the domain, axes in the order vz, tilt, vh, rate. Read by landing_legs.py.",
+ "failure": "any part over its strength, landing motor on the ground, or tipped over",
+ "vehicle": "Daidalos V2 landed, 3.49 kg, CG 54.5 cm from the original nose tip, 1.2 mm walls; trup_P1_v2, trup_P2_v2, reworked spring housing and piston (pouzdro_pruziny_v2, pist_v2) printed on their side, spring 6.68 N/mm",
+ "assumed": "damp mown meadow: friction 0.35-0.55, soil 0.6-1.3 MPa, rebound 0.3-0.6; PETG 45 MPa in the layer, 25 MPa between layers (estimates, not measured); heading, drift and rate directions random",
+ "touchdowns": 4352,
+ "domain": {
+  "vz": [
+   0.5,
+   4.0
+  ],
+  "tilt": [
+   0,
+   12.0
+  ],
+  "vh": [
+   0,
+   1.5
+  ],
+  "rate": [
+   0,
+   60.0
+  ]
+ },
+ "intercept": -14.7136,
+ "linear": [
+  5.2005,
+  -5.9811,
+  -4.1167,
+  -3.7902
+ ],
+ "quadratic": [
+  [
+   15.1392,
+   -0.7723,
+   2.2098,
+   2.5355
+  ],
+  [
+   0.0,
+   8.8055,
+   4.2578,
+   3.4384
+  ],
+  [
+   0.0,
+   0.0,
+   3.7117,
+   0.053
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   0.6527
+  ]
+ ],
+ "check": "1024 further touchdowns flown right at the 90 % limit: 5.1 % broke something (2.1 % at tilt < 5 deg, drift < 0.6 m/s, rate < 15 deg/s; worst part of the range 14 %, tilt 6-8 deg)"
+}
