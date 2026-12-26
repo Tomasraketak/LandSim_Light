@@ -122,7 +122,7 @@ FIN_FIELDS = [
 SCENARIO_1D_FIELDS = [
     ("Drop altitude",     "drop_alt",     "150",   "m",     "where the free fall starts"),
     ("Initial velocity",  "v0",           "0",     "m/s",   "+ up, 0 = from rest"),
-    ("Soft-landing limit", "limit",       "3.0",   "m/s",   "max touchdown speed"),
+    ("Soft-landing limit", "limit",       "3.0",   "m/s",   "max touchdown speed of the 1-D search"),
     ("Search from",       "search_min",   "1",     "m",     "lowest ignition altitude"),
     ("Search to",         "search_max",   "",      "m",     "empty = drop altitude"),
     ("Throttle phase",    "phase",        "0.1",   "s",     "one throttle step"),
@@ -158,8 +158,10 @@ CAMPAIGN_FIELDS = [
 ]
 
 # What the landing gear will survive. These decide pass/fail and nothing else - the
-# controller never sees them.
+# controller never sees them (the gain tuner uses the fixed limits to scale margins).
 GATE_FIELDS = [
+    ("Nothing breaks in", "leg_survival", f"{tvc_sim.LEG_SURVIVAL:g}", "%",
+                                                   "of simulated touchdowns; 0 = the fixed limits below decide"),
     ("Vertical limit",    "gate_vz",      "4.0",   "m/s",   "touchdown |vz|"),
     ("Horizontal limit",  "gate_vh",      "0.5",   "m/s",   "touchdown |vh| - a scrape tips it over"),
     ("Tilt limit",        "gate_tilt",    "4.0",   "deg",   "off vertical at touchdown"),
@@ -375,6 +377,7 @@ def tvc_config_from(v: Values) -> "tvc_sim.TvcConfig":
         thrust_scatter=n("scatter"), thrust_tau=n("tau"), roll_max=n("roll"),
         alt_bias_max=n("alt_bias"), lidar_acq=n("lidar_acq"),
         lidar_blend=n("lidar_blend"), alt_pad=n("alt_pad"),
+        leg_survival=n("leg_survival"),
         gate_vz=n("gate_vz"), gate_vh=n("gate_vh"), gate_tilt=n("gate_tilt"),
         gate_omega=n("gate_rate"),
         tilt_min=n("tilt_min"), tilt_slope=n("tilt_slope"),
