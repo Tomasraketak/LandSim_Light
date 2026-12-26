@@ -1189,8 +1189,10 @@ class App:
             f"at azimuth {cfg.booster_azimuth:.0f} deg\n"
             f"  tilt cone    : {cfg.tilt_min:g} deg at the pad + "
             f"{cfg.tilt_slope:g} deg/m, capped {cfg.tilt_cap:g} deg\n"
-            f"  gates        : |vz|<{cfg.gate_vz:g} m/s, |vh|<{cfg.gate_vh:g} m/s, "
-            f"tilt<{cfg.gate_tilt:g} deg, rate<{cfg.gate_omega:g} deg/s\n"
+            + (f"  landing      : nothing breaks in >= {cfg.leg_survival:g} % of "
+               f"simulated touchdowns\n" if cfg.leg_survival > 0.0 else
+               f"  gates        : |vz|<{cfg.gate_vz:g} m/s, |vh|<{cfg.gate_vh:g} m/s, "
+               f"tilt<{cfg.gate_tilt:g} deg, rate<{cfg.gate_omega:g} deg/s\n") +
             f"  gains        : TVC {cfg.wn:.2f}/{cfg.zeta:.2f} sched "
             f"{cfg.sched_tvc:+.2f}   fins {cfg.wn_fin:.2f}/{cfg.zeta_fin:.2f} sched "
             f"{cfg.sched_fin:+.2f}   roll {cfg.roll_gain:.2f}\n"
@@ -1300,11 +1302,14 @@ class App:
         self.tvc_summary.set(f"Success {s['success']:.1f} %   "
                              f"({camp['out'][:, :, :, 0].size} flights in "
                              f"{time.time() - self.t_start:.0f} s)")
+        g_vz, g_vh, g_tilt, g_om = tvc_sim.cfg_gates(camp)
         self.tvc_gates.set(
-            f"|vz|<{cfg.gate_vz:g} {s['gate_vz']:5.1f} %   "
-            f"|vh|<{cfg.gate_vh:g} {s['gate_vh']:5.1f} %   "
-            f"tilt<{cfg.gate_tilt:g} {s['gate_tilt']:5.1f} %   "
-            f"rate<{cfg.gate_omega:g} {s['gate_om']:5.1f} %   "
+            (f"nothing breaks: {s['leg_ok']:.1f} % on average; the most that can pass: "
+             if cfg.leg_survival > 0.0 else "")
+            + f"|vz|<{g_vz:.3g} {s['gate_vz']:5.1f} %   "
+            f"|vh|<{g_vh:.3g} {s['gate_vh']:5.1f} %   "
+            f"tilt<{g_tilt:.3g} {s['gate_tilt']:5.1f} %   "
+            f"rate<{g_om:.3g} {s['gate_om']:5.1f} %   "
             f"D9 used {s['boost_rate']:.0f} %\n"
             f"p95: vz {s['p95_vz']:.2f} m/s   vh {s['p95_vh']:.2f} m/s   "
             f"tilt {s['p95_tilt']:.1f} deg   rate {s['p95_om']:.1f} deg/s\n"

@@ -153,13 +153,41 @@ the motor, the throttle clamp and the D9 booster are this project's.
   noise and a 10 ms transport delay; a 0.25 deg thrust misalignment; and air density
   scattered 3 %.
 
-Touchdown must pass all five gates - and they are **inputs**, because they describe the
-landing gear rather than the controller: **|vz| < 4 m/s, |vh| < 0.5 m/s, tilt < 4 deg,
-transverse rate < 30 deg/s**, and actually be on the ground. All four are settable
-(`--gate-vz --gate-vh --gate-tilt --gate-rate`, or the *Touchdown gates* box in the
-GUI); the flight is scored outside the compiled kernel, so changing them re-scores
-without re-flying anything. The rate gate reads the **transverse** rate only: roll is
-uncontrollable by design and does not tip the vehicle over.
+<a name="landing-criterion"></a>
+**What counts as a landing.** A touchdown is a success when **nothing on the rocket
+breaks in at least 90 % of simulated touchdowns** with the same vertical speed,
+horizontal speed, tilt and transverse rate. "Breaks" means a part over its strength, the
+landing motor on the ground, or the rocket tipped over. The four numbers are judged
+together: the more tilt and drift, the slower the descent has to be. Largest vertical
+speed that still passes [m/s], at zero rate:
+
+| tilt \ horizontal speed | 0 m/s | 0.5 m/s | 1.0 m/s | 1.5 m/s |
+|---|---|---|---|---|
+| 0 deg | 3.0 | 3.1 | 3.0 | 2.8 |
+| 4 deg | 3.2 | 3.2 | 3.0 | 2.8 |
+| 8 deg | 3.1 | 3.0 | 2.8 | 2.5 |
+| 10 deg | 2.9 | 2.8 | 2.6 | 2.2 |
+| 12 deg | 2.7 | 2.5 | 2.2 | 1.8 |
+
+The probability is a fit (`landing_legs.json`, read by `landing_legs.py`) to 4352
+touchdowns of the current parts: 3.49 kg landed, 1.2 mm walls, the reinforced P1 and P2,
+the reworked spring housing and piston printed on their side, a damp mown meadow. Another
+1024 touchdowns flown right at the limit broke something in 5.1 % of cases; in the worst
+part of the range, 6 - 8 deg of tilt, it was 14 %. **The strengths and the soil are
+estimates.** With every part 30 % weaker the limit at 4 deg and 0.5 m/s drops from about
+3.2 to 2.5 m/s. Refit the file when the legs, the mass or a measured strength changes.
+Beyond 4 m/s, 12 deg, 1.5 m/s sideways or 60 deg/s nothing was simulated and it counts as
+a failure.
+
+The pass mark is an **input** (`--leg-survival`, or *Nothing breaks in* in the GUI).
+Setting it to 0 brings back the older fixed gates, each on its own: **|vz| < 4 m/s,
+|vh| < 0.5 m/s, tilt < 4 deg, transverse rate < 30 deg/s** (`--gate-vz --gate-vh
+--gate-tilt --gate-rate`; typing any of them selects the gates too). **The success rates
+quoted further down were measured with the fixed gates.** The same 2700 flights of the
+default rocket give 93.1 % with the legs and 97.3 % with the gates. The flight is scored
+outside the compiled kernel, so changing the criterion never changes a trajectory. The
+rate is the **transverse** one only: roll is uncontrollable by design and does not tip
+the vehicle over.
 
 > **Writing the flight computer?** Everything the vehicle decides, when it decides it
 > and with which numbers is written up plainly in
