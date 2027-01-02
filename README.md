@@ -163,19 +163,21 @@ speed that still passes [m/s], at zero rate:
 
 | tilt \ horizontal speed | 0 m/s | 0.5 m/s | 1.0 m/s | 1.5 m/s |
 |---|---|---|---|---|
-| 0 deg | 3.0 | 3.1 | 3.0 | 2.8 |
-| 4 deg | 3.2 | 3.2 | 3.0 | 2.8 |
-| 8 deg | 3.1 | 3.0 | 2.8 | 2.5 |
-| 10 deg | 2.9 | 2.8 | 2.6 | 2.2 |
-| 12 deg | 2.7 | 2.5 | 2.2 | 1.8 |
+| 0 deg | 3.2 | 3.1 | 2.9 | 2.5 |
+| 4 deg | 2.9 | 2.8 | 2.6 | 2.0 |
+| 8 deg | 2.6 | 2.4 | 2.1 | 1.5 |
+| 10 deg | 2.4 | 2.3 | 1.9 | 1.1 |
+| 12 deg | 2.2 | 2.0 | 1.7 | 0.6 |
 
-The probability is a fit (`landing_legs.json`, read by `landing_legs.py`) to 4352
-touchdowns of the current parts: 3.49 kg landed, 1.2 mm walls, the reinforced P1 and P2,
-the reworked spring housing and piston printed on their side, a damp mown meadow. Another
-1024 touchdowns flown right at the limit broke something in 5.1 % of cases; in the worst
-part of the range, 6 - 8 deg of tilt, it was 14 %. **The strengths and the soil are
-estimates.** With every part 30 % weaker the limit at 4 deg and 0.5 m/s drops from about
-3.2 to 2.5 m/s. Refit the file when the legs, the mass or a measured strength changes.
+The probability is a fit (`landing_legs.json`, read by `landing_legs.py`) to 6848
+touchdowns of the parts of 31 December 2026: 3.58 kg landed, 1.2 mm walls, `trup_P1_v6`,
+`trup_P2_v6`, `pouzdro_pruziny_v6`, `pist_v7`, `patka_v2`, a damp mown meadow. The leg
+hinges on P1 are almost always the first part to go. The fit carries a small safety shift
+(+0.25 in log-odds, up to 0.05 m/s). Another 1024 touchdowns flown right at the limit
+broke something in 8.0 % of cases; in the worst part of the range, 6 - 8 deg of tilt, it
+was 13 %. **The strengths and the soil are estimates.** With every part 30 % weaker the
+limit at 4 deg and 0.5 m/s drops from about 2.8 to 1.8 m/s. Refit the file when the legs,
+the mass or a measured strength changes.
 Beyond 4 m/s, 12 deg, 1.5 m/s sideways or 60 deg/s nothing was simulated and it counts as
 a failure.
 
